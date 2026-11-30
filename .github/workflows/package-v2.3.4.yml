@@ -1,0 +1,107 @@
+name: Build and publish verified v2.3.4 release
+on:
+  push:
+    branches: ['release/package-v2.3.4']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: x64
+            source_flag: ''
+          - runner: windows-11-arm
+            arch: arm64
+            source_flag: '--no-source'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements-build.txt
+      - name: Prepare signed Inno Setup compiler
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'inno-setup.exe'
+          $compiler = Join-Path $env:RUNNER_TEMP 'inno-compiler'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $installer
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*Pyrsys*') { throw 'Inno Setup signature verification failed' }
+          $process = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',('/DIR=' + $compiler)) -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
+          "OBS_ISCC=$compiler\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Build and test native packages
+        shell: pwsh
+        run: python -B scripts/build_release.py --arch ${{ matrix.arch }} --iscc "$env:OBS_ISCC" ${{ matrix.source_flag }}
+      - name: Smoke check packaged applications
+        shell: pwsh
+        run: python -B scripts/smoke_release.py --directory release --arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: obs-monitor-windows-${{ matrix.arch }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: obs-monitor-windows-*
+          path: release
+          merge-multiple: true
+      - name: Combine checksums
+        working-directory: release
+        run: sha256sum obs-monitor-*.exe obs-monitor-*.zip > SHA256SUMS.txt
+      - name: Write release notes
+        run: |
+          cat <<'EOF' > release-notes.md
+          | 平台 / Platform | 安装版 / Installer | 便携版 / Portable | 单文件 EXE / Single-File EXE |
+          | --- | --- | --- | --- |
+          | Windows x64 | [下载 / Download](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.4/obs-monitor-2.3.4-windows-x64-setup.exe) | [下载 / Download](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.4/obs-monitor-2.3.4-windows-x64-portable.zip) | [下载 / Download](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.4/obs-monitor-2.3.4-windows-x64.exe) |
+          | Windows ARM64 | [下载 / Download](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.4/obs-monitor-2.3.4-windows-arm64-setup.exe) | [下载 / Download](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.4/obs-monitor-2.3.4-windows-arm64-portable.zip) | [下载 / Download](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.4/obs-monitor-2.3.4-windows-arm64.exe) |
+
+          - 修复 `OBSWebSocketClient.close()` 在收到 Close 帧（如 `4009` 认证失败）后未释放底层 `socket` 导致句柄泄漏及跨线程关闭阻塞的问题；统一转换 `websocket-client` 超时、断连、非 WebSocket 端口握手与地址解析异常，并修复损坏 UTF-8 帧异常分类及握手认证字段校验。
+          - 修复非录制状态下 OBS 残留 `outputPaused` 标志导致状态与按钮矛盾的问题；未连接状态下保存设置时立即清除旧错误并唤醒重连。
+          - 修复纯空白 `APPDATA` 环境变量与非布尔/非字符串 OBS WebSocket 配置字段兼容问题；拦截 `0.0.0.0`、`::`、组播地址及纯点号主机名，统一本机回环地址判定（`is_local_obs_host`），并将载入的 `threshold_gb` 对齐至 1 位小数精度。
+          - 加固局域网手机服务与选网逻辑：修复 `_same_origin()` 畸形或 `0` 端口抛未捕获异常的问题；新增 `Sec-Fetch-Site` 校验阻断同机跨端口 Cookie 越权请求，拦截带 `Transfer-Encoding` 或超深嵌套的 POST 请求，支持多 Cookie / 含异常相邻 Cookie 场景自动续期清理；修复 `lan_addresses()` 在 Clash/TUN 虚拟路由下提前终止探测而漏选真实局域网网卡的问题。
+          - 优化桌面与手机交互体验：修复设置窗口按 `Enter` 回车误触发「重置所有手机配对」的问题并补全 OBS 密码「显示 / 隐藏」切换、顶栏未连接快捷「重连」按钮、整数物理像素高 DPI 二维码渲染、分项提示音状态实时同步与提示音播放器惰性自愈；手机端新增安全 `replaceState` 兜底、手动重连按钮即时禁用防连点反馈，以及声音切换期间同步禁用解除配对并正确回滚断网状态。
+
+          ---
+
+          - Fixed underlying TCP `socket` handle leaks and cross-thread close blocking in `OBSWebSocketClient.close()` after close frames (such as `4009` authentication failure), translated `websocket-client` timeout, disconnect, non-WebSocket handshake, and DNS exceptions into clear errors, and hardened invalid UTF-8 frame handling and handshake auth validation.
+          - Fixed stale `outputPaused` flags reported while idle from contradicting button availability, and woke OBS reconnection immediately when saving settings while disconnected.
+          - Handled whitespace-only `APPDATA` and invalid non-boolean/non-string OBS WebSocket config fields safely, rejected `0.0.0.0`, `::`, multicast, and dot-only hosts in `validate_obs_host`, unified loopback detection via `is_local_obs_host`, and rounded loaded `threshold_gb` to 1 decimal place.
+          - Hardened the LAN mobile server and adapter discovery: caught malformed and port-`0` errors in `_same_origin()`, enforced `Sec-Fetch-Site` checks to block cross-port same-host CSRF, rejected `Transfer-Encoding` and overly nested JSON POST payloads, replaced `SimpleCookie` parsing to handle sibling/duplicate cookies cleanly, and fixed `lan_addresses()` stopping early on Clash/TUN virtual routes.
+          - Improved desktop and mobile UX: fixed `Enter` in desktop settings triggering "Reset All Phone Pairings" instead of saving, added an OBS password reveal toggle, added a top-bar quick Reconnect button when disconnected, rendered integer physical-pixel HiDPI QR codes, synced per-action sound toggles and lazily recovered `AudioPlayer`; added safe `replaceState` fallback, anti-double-tap feedback on mobile Retry, and synced unpair locking and offline rollback during mobile sound toggles.
+          EOF
+      - name: Upload and publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.3.4 release/* \
+            --repo "${{ github.repository }}" \
+            --target eb2d9bbd7e29787756bbe5100d4bc54059b94ef1 \
+            --draft \
+            --title "OBS Monitor v2.3.4" \
+            --notes-file release-notes.md
+          gh release edit v2.3.4 \
+            --repo "${{ github.repository }}" \
+            --draft=false \
+            --latest
