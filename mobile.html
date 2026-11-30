@@ -197,11 +197,13 @@
   const readStorage = (name, key) => {try {return globalThis[name].getItem(key);} catch {return null;}};
   const writeStorage = (name, key, value) => {try {if (value === null) globalThis[name].removeItem(key); else globalThis[name].setItem(key, value);} catch {}};
   const now = () => performance.now();
+  function replaceUrl(url) {try {history.replaceState(null, '', url);} catch {}}
   let theme = readStorage('localStorage', 'obs-theme') === 'dark' ? 'dark' : 'light';
   function applyTheme() {
     document.documentElement.dataset.theme = theme;
     $('theme').textContent = theme === 'dark' ? '☀ 浅色' : '☾ 深色';
-    document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#161514' : '#f5f1ea';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = theme === 'dark' ? '#161514' : '#f5f1ea';
   }
   applyTheme();
   $('theme').addEventListener('click', () => {
@@ -311,30 +313,33 @@
     if (!current) {lastLive = false; enableButtons(); return;}
     $('pairing').hidden = true;
     $('retry').hidden = true;
+    $('retry').disabled = false;
+    $('retry').textContent = '重新连接电脑';
     $('pairLink').value = '';
     $('pairConnect').disabled = false;
     $('pairConnect').textContent = '连接电脑';
     $('pairingStatus').textContent = '已配对 · 下次访问自动连接';
     const live = !expired();
+    const hasLastSession = !current.active && (current.bytes > 0 || current.duration_ms > 0);
     lastLive = live;
     $('connection').classList.toggle('online', live);
     $('connection').lastElementChild.textContent = live ? 'OBS 已连接' : current.connected ? '数据已过期' : 'OBS 未连接';
     $('state').textContent = live ? current.state_text : current.connected ? '数据已过期' : '未连接';
     $('clock').textContent = current.duration_text;
-    $('clockLabel').textContent = !current.active && current.bytes > 0 ? '上次录制时长' : '录制时长';
+    $('clockLabel').textContent = hasLastSession ? '上次录制时长' : '录制时长';
     $('size').textContent = current.size_text;
     $('exactSize').textContent = current.size_exact_text + (live || current.data_age_ms === null ? '' : ' · 上次有效数据');
     $('hero').classList.toggle('live', live && current.active && !current.paused);
-    $('hero').classList.toggle('paused', live && current.paused);
+    $('hero').classList.toggle('paused', live && current.active && current.paused);
     const rawGb = Number.isFinite(current.threshold_gb) ? current.threshold_gb : current.threshold_bytes / 1073741824;
     const gb = Number(rawGb.toFixed(1));
     $('limit').textContent = current.alert_enabled ? `提醒于 ${gb.toLocaleString()} GB` : '大小提醒已关闭';
     const percent = current.alert_enabled ? Math.min(100, current.bytes / Math.max(1, current.threshold_bytes) * 100) : 0;
     $('fill').style.width = percent + '%';
-    const barColor = !live ? 'var(--muted)' : current.paused ? 'var(--warning)' : current.active ? 'var(--red)' : 'var(--accent)';
+    const barColor = !live ? 'var(--muted)' : (current.active && current.paused) ? 'var(--warning)' : current.active ? 'var(--red)' : 'var(--accent)';
     $('fill').style.background = current.alert_enabled ? (percent >= 100 ? 'var(--red)' : barColor) : 'var(--muted)';
     $('sizeHint').textContent = !live ? '数据已过期，等待重新连接 OBS' : (current.alert_enabled && current.alerted) ? '本次录制已触发大小提醒' :
-      !current.active && current.bytes > 0 ? '上次录制数据 · 开始新录制后重置' : 'OBS 累计输出量，每 0.8 秒刷新';
+      hasLastSession ? '上次录制数据 · 开始新录制后重置' : 'OBS 累计输出量，每 0.8 秒刷新';
     if (!soundBusy) $('sound').checked = current.sound_enabled;
     $('sound').disabled = soundBusy || pairingBusy;
     notice(current.message || (!live && current.connected ? '正在重新确认电脑状态…' : ''));
@@ -350,6 +355,7 @@
     }
     if (state.revision < acceptedRevision) return false;
     acceptedRevision = state.revision;
+    pollFailures = 0;
     latestControlBudget = Number.isFinite(state.control_timeout_ms) ? Math.max(10000, state.control_timeout_ms + 3000) : 10000;
     current = state;
     receivedAt = now();
@@ -370,6 +376,8 @@
     $('sizeHint').textContent = hadSample ? '等待重新连接，当前显示上次有效数据' : '等待重新连接电脑';
     $('pairConnect').disabled = false;
     $('pairConnect').textContent = '连接电脑';
+    $('retry').disabled = false;
+    $('retry').textContent = '重新连接电脑';
     $('retry').hidden = !$('pairing').hidden;
     enableButtons();
     notice(message || '无法连接电脑，请检查 Wi-Fi 和电脑软件是否开启。');
@@ -381,7 +389,7 @@
     stopped = true;
     token = '';
     rememberToken('');
-    history.replaceState(null, '', location.pathname);
+    replaceUrl(location.pathname);
     offline(message);
     $('pairing').hidden = false;
     $('retry').hidden = true;
@@ -455,10 +463,12 @@
   $('sound').addEventListener('change', async () => {
     if (soundBusy || pairingBusy || !current) return;
     const enabled = $('sound').checked;
+    const previousChecked = current.sound_enabled;
     const controller = new AbortController(), flight = {controller};
     soundFlight = flight;
     soundBusy = true;
     $('sound').disabled = true;
+    enableButtons();
     try {
       const result = await api('/api/sound', {enabled}, controller);
       render(result.state);
@@ -466,12 +476,14 @@
     } catch (error) {
       if (error.obsolete) return;
       if (error.status === 401) {requirePairing(error.message); return;}
+      if (!current) $('sound').checked = previousChecked;
       toast(formatActionError(error, '无法连接电脑，提示音设置未保存。'));
     } finally {
       if (soundFlight === flight) {
         soundFlight = null;
         soundBusy = false;
-        if (current) updateView(); else $('sound').disabled = true;
+        if (current) updateView();
+        else {$('sound').disabled = true; enableButtons();}
         if (!stopped) void poll(true);
       }
     }
@@ -485,7 +497,12 @@
   window.addEventListener('online', resumePage);
   window.addEventListener('pagehide', cancelStatus);
   document.addEventListener('visibilitychange', resumePage);
-  $('retry').addEventListener('click', () => {stopped = false; pollFailures = 0; void poll(true);});
+  $('retry').addEventListener('click', () => {
+    if ($('retry').disabled) return;
+    $('retry').disabled = true;
+    $('retry').textContent = '正在重新连接…';
+    stopped = false; pollFailures = 0; void poll(true);
+  });
   function connectByLink() {
     try {
       const raw = $('pairLink').value.trim();
@@ -495,7 +512,7 @@
           link = new URL(raw, location.href);
         } else if (/^https?:\/\//i.test(raw)) {
           link = new URL(raw);
-        } else if (/^[A-Za-z0-9.-]+:\d+(?:\/|\?|#|$)/.test(raw)) {
+        } else if (/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):\d+(?:\/|\?|#|$)/.test(raw)) {
           link = new URL('http://' + raw);
         } else {
           throw new Error('invalid');
@@ -514,7 +531,7 @@
       resetInFlight();
       token = nextToken;
       rememberToken(token);
-      history.replaceState(null, '', location.pathname + '#token=' + encodeURIComponent(token));
+      replaceUrl(location.pathname + '#token=' + encodeURIComponent(token));
       stopped = false; pollFailures = 0; void poll(true);
     } catch (error) {
       $('pairConnect').disabled = false;
@@ -523,7 +540,7 @@
     }
   }
   $('pairConnect').addEventListener('click', connectByLink);
-  $('pairLink').addEventListener('keydown', event => {if (event.key === 'Enter') connectByLink();});
+  $('pairLink').addEventListener('keydown', event => {if (event.key === 'Enter' && !$('pairConnect').disabled) connectByLink();});
   $('forget').addEventListener('click', async () => {
     if (pendingControl || soundBusy || pairingBusy || !current) return;
     const controller = new AbortController(), flight = {controller};

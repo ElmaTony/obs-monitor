@@ -295,6 +295,27 @@ async function failedPairingConnectDoesNotShowDuplicateRetryButton() {
   assert.equal(h.ids.retry.hidden, true);
 }
 
+async function restrictedWebviewHistoryFailureDoesNotBreakPairing() {
+  const h = harness(false, {hash:'#token='+savedToken});
+  h.context.history.replaceState = () => {throw Error('SecurityError');};
+  await h.respond(h.pending('/api/status'), {message:'需要配对'}, 401);
+  assert.equal(h.ids.pairing.hidden, false);
+  h.ids.pairLink.value = 'http://pc:8765/#token='+savedToken;
+  h.ids.pairConnect.listeners.click();
+  await h.respond(h.pending('/api/status'), state());
+  assert.equal(h.ids.pairing.hidden, true);
+  assert.equal(h.button('pause').disabled, false);
+}
+
+async function schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken() {
+  const h = harness(false, {hash:''});
+  await h.respond(h.pending('/api/status'), {message:'尚未配对'}, 401);
+  h.ids.pairLink.value = '[fd00::1]:8765/#token='+savedToken;
+  h.ids.pairConnect.listeners.click();
+  assert.equal(h.requests.length, 1);
+  assert.ok(h.ids.notice.textContent.includes('不同'));
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -309,7 +330,8 @@ async function failedPairingConnectDoesNotShowDuplicateRetryButton() {
     reconnectionUnlocksControlsImmediatelyWhileOldControlStillInFlight,
     forgetReceivingUnauthorizedTransitionsDirectlyToPairing,malformedPairingLinkShowsLocalizedError,
     enterKeyInPairingInputSubmitsLink,unauthorizedControlTransitionsToPairingWithoutDuplicateToast,
-    schemelessForeignHostPortIsRejectedWithoutSendingToken,failedPairingConnectDoesNotShowDuplicateRetryButton];
+    schemelessForeignHostPortIsRejectedWithoutSendingToken,failedPairingConnectDoesNotShowDuplicateRetryButton,
+    restrictedWebviewHistoryFailureDoesNotBreakPairing,schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

@@ -327,6 +327,42 @@ async function disabledAlertClearsAlertedHintAndPrefersThresholdGb() {
   assert.equal(h.ids.limit.textContent,'提醒于 100,000.5 GB');
 }
 
+async function manualRetryShowsPendingStateAndRecovers() {
+  const h=harness();await h.initial();
+  for(let i=0;i<4;i++) {
+    await h.advance(i<2?800:800*2**(i-1));
+    const req=h.pending('/api/status');req.done=true;req.reject(Error('offline'));await flush();
+  }
+  assert.equal(h.ids.retry.hidden,false);
+  h.ids.retry.listeners.click();
+  assert.equal(h.ids.retry.disabled,true);
+  assert.equal(h.ids.retry.textContent,'正在重新连接…');
+  h.ids.retry.listeners.click();
+  assert.equal(h.requests.filter(r=>!r.done&&r.url==='/api/status').length,1);
+  const req=h.pending('/api/status');req.done=true;req.reject(Error('still offline'));await flush();
+  assert.equal(h.ids.retry.hidden,false);
+  assert.equal(h.ids.retry.disabled,false);
+  assert.equal(h.ids.retry.textContent,'重新连接电脑');
+  h.ids.retry.listeners.click();
+  await h.respond(h.pending('/api/status'),state(10));
+  assert.equal(h.ids.retry.hidden,true);
+  assert.equal(h.ids.retry.disabled,false);
+}
+
+async function soundToggleDisablesForgetAndRollsBackWhenConnectionDrops() {
+  const h=harness();await h.initial();
+  h.ids.sound.checked=false;
+  const change=h.ids.sound.listeners.change();
+  assert.equal(h.ids.forget.disabled,true);
+  const soundReq=h.pending('/api/sound');
+  await h.advance(800);
+  const pollReq=h.pending('/api/status');pollReq.done=true;pollReq.reject(Error('offline'));await flush();
+  soundReq.done=true;soundReq.reject(Error('offline'));await change;
+  assert.equal(h.ids.sound.checked,true);
+  assert.equal(h.ids.sound.disabled,true);
+  assert.equal(h.ids.forget.disabled,true);
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -340,7 +376,8 @@ if (require.main === module) (async()=>{
     networkFailureDuringControlAndSoundShowsLocalizedToast,stoppedRecordingUpdatesClockLabelAndThresholdFormatting,
     getRequestsOmitContentTypeAndPostIncludesJson,clientValidationErrorPreservesMessageInToast,
     offlineBeforeFirstSampleDoesNotClaimPreviousData,pollFailureDuringPendingControlKeepsStateAndControlsPending,
-    disabledAlertClearsAlertedHintAndPrefersThresholdGb]) {
+    disabledAlertClearsAlertedHintAndPrefersThresholdGb,manualRetryShowsPendingStateAndRecovers,
+    soundToggleDisablesForgetAndRollsBackWhenConnectionDrops]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

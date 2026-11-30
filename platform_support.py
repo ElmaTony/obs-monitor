@@ -12,7 +12,8 @@ import tempfile
 import wave
 import winsound
 
-APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "OBSAudioMonitor"
+_APPDATA_DIR = (os.environ.get("APPDATA") or "").strip()
+APP_DIR = (Path(_APPDATA_DIR) if _APPDATA_DIR else Path.home()) / "OBSAudioMonitor"
 SOUND_DIR = APP_DIR / "sounds"
 _TITLE_BAR_CACHE: dict[int, dict[int, int]] = {}
 _UNSUPPORTED_DWM_ATTRS: set[int] = set()
@@ -62,7 +63,7 @@ def animations_enabled():
 
 def detect_obs_websocket_settings() -> tuple[str, int, str]:
     """Read local obs-websocket settings when the user has enabled the server."""
-    appdata = os.environ.get("APPDATA", "")
+    appdata = (os.environ.get("APPDATA") or "").strip()
     if not appdata:
         return "127.0.0.1", 4455, ""
     config_root = Path(appdata) / "obs-studio" / "plugin_config"
@@ -77,7 +78,8 @@ def detect_obs_websocket_settings() -> tuple[str, int, str]:
             continue
         if not isinstance(raw, dict):
             continue
-        enabled = raw.get("server_enabled", raw.get("enabled", True))
+        raw_enabled = raw.get("server_enabled", raw.get("enabled", True))
+        enabled = raw_enabled if isinstance(raw_enabled, bool) else True
         if not enabled:
             if path == candidates[0]:
                 return "127.0.0.1", 4455, ""
@@ -94,8 +96,9 @@ def detect_obs_websocket_settings() -> tuple[str, int, str]:
         if raw.get("auth_required") is False:
             password = ""
         else:
-            password = raw.get("server_password", raw.get("password", ""))
-        return "127.0.0.1", port, str(password or "")
+            raw_password = raw.get("server_password", raw.get("password", ""))
+            password = raw_password if isinstance(raw_password, str) else ""
+        return "127.0.0.1", port, password
     return "127.0.0.1", 4455, ""
 
 

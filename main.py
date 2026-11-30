@@ -7,7 +7,8 @@ def main():
         import sys
         import traceback
         from pathlib import Path
-        directory = Path(os.environ.get("APPDATA") or Path.home()) / "OBSAudioMonitor"
+        appdata = (os.environ.get("APPDATA") or "").strip()
+        directory = (Path(appdata) if appdata else Path.home()) / "OBSAudioMonitor"
         log_path = directory / "startup-error.log"
         try:
             directory.mkdir(parents=True, exist_ok=True)

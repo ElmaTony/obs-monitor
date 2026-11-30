@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import queue
 import sys
 import threading
@@ -294,6 +295,43 @@ class NumberField(QFrame):
         return super().eventFilter(watched, event)
 
 
+class PasswordField(QFrame):
+    """Password input with an inline reveal toggle that preserves outer focus framing."""
+
+    def __init__(self, line_edit, title):
+        super().__init__()
+        self.setProperty("kind", "numberField")
+        self.edit = line_edit
+        line_edit.setAccessibleName(title)
+        line_edit.installEventFilter(self)
+        self.setFocusProxy(line_edit)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(3)
+        row.addWidget(line_edit, 1)
+        self.toggle = QToolButton()
+        self.toggle.setProperty("kind", "reveal")
+        self.toggle.setText("显示")
+        self.toggle.setCheckable(True)
+        self.toggle.setFixedSize(42, 26)
+        self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle.setAccessibleName("显示或隐藏 OBS 密码")
+        self.toggle.setToolTip("显示或隐藏密码")
+        self.toggle.toggled.connect(self._on_toggled)
+        row.addWidget(self.toggle)
+
+    def _on_toggled(self, visible):
+        self.edit.setEchoMode(QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password)
+        self.toggle.setText("隐藏" if visible else "显示")
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            self.setProperty("focused", event.type() == QEvent.Type.FocusIn)
+            self.style().unpolish(self)
+            self.style().polish(self)
+        return super().eventFilter(watched, event)
+
+
 class ActivityDelegate(QStyledItemDelegate):
     """Structured event row with semantic status dot, tabular timestamp, and message."""
 
@@ -415,10 +453,11 @@ class MonitorApp(QMainWindow):
 
     def __init__(self, config=None, controller=None, start_services=True, player=None):
         super().__init__()
-        self.config = config or AppConfig.load()
+        self.config = config or (controller.config if controller is not None else AppConfig.load())
         self.events = queue.Queue()
         self.controller = controller or OBSController(self.config, self._on_event)
         self.controller.on_event = self._on_event
+        self._player_injected = player is not None
         self.player = player
         if self.player is None:
             try:
@@ -509,6 +548,14 @@ class MonitorApp(QMainWindow):
         self.connection_label = text("●  正在连接", "badge")
         self.connection_label.setFixedHeight(26)
         header.addWidget(self.connection_label)
+
+        self.reconnect_button = QPushButton("重连")
+        self.reconnect_button.setProperty("kind", "quiet")
+        self.reconnect_button.setFixedHeight(26)
+        self.reconnect_button.setAccessibleName("重新连接 OBS")
+        self.reconnect_button.setToolTip("立即重新连接 OBS WebSocket")
+        self.reconnect_button.clicked.connect(self.reconnect_obs)
+        header.addWidget(self.reconnect_button)
 
         group = QFrame()
         group.setObjectName("themeGroup")
@@ -816,7 +863,7 @@ class MonitorApp(QMainWindow):
         previous = getattr(self, "palette_values", None)
         snapshots = []
         if previous is not PALETTES[theme] and previous and self.isVisible() and animations_enabled():
-            for target in (self.centralWidget(), self.settings_window, self.activity_window):
+            for target in (self.centralWidget(), self.settings_window, self.activity_window, self.help_window):
                 if target and target.isVisible():
                     snapshots.append((target, target.grab()))
         start_colors = self._title_colors or previous
@@ -884,7 +931,7 @@ QComboBox:hover, QLineEdit:hover {{border-color:{p['line_strong']};}}
 QComboBox:focus, QLineEdit:focus {{border-color:{p['accent']};}}
 QFrame[kind='numberField'] {{background:{p['surface_alt']};border:1px solid {p['line']};border-radius:8px;}}
 QFrame[kind='numberField'][focused='true'] {{border-color:{p['accent']};}}
-QFrame[kind='numberField'] QSpinBox, QFrame[kind='numberField'] QDoubleSpinBox {{background:transparent;border:0;padding:0 5px;min-height:24px;}}
+QFrame[kind='numberField'] QSpinBox, QFrame[kind='numberField'] QDoubleSpinBox, QFrame[kind='numberField'] QLineEdit {{background:transparent;border:0;padding:0 5px;min-height:24px;}}
 QFrame[kind='numberField'] QSpinBox::up-button, QFrame[kind='numberField'] QSpinBox::down-button,
 QFrame[kind='numberField'] QDoubleSpinBox::up-button, QFrame[kind='numberField'] QDoubleSpinBox::down-button {{width:0;height:0;border:0;}}
 QToolButton[kind='stepper'] {{background:{p['surface']};border:1px solid {p['line']};border-radius:5px;color:{p['muted']};font-family:'Segoe UI';font-size:16px;}}
@@ -892,6 +939,10 @@ QToolButton[kind='stepper']:hover {{background:{p['subtle']};border-color:{p['li
 QToolButton[kind='stepper']:pressed {{background:{p['subtle']};color:{p['text']};}}
 QToolButton[kind='stepper']:focus {{border-color:{p['accent']};}}
 QToolButton[kind='stepper']:disabled {{color:{p['disabled']};background:{p['subtle']};}}
+QToolButton[kind='reveal'] {{background:{p['surface']};border:1px solid {p['line']};border-radius:5px;color:{p['muted']};font-size:11px;padding:0 4px;}}
+QToolButton[kind='reveal']:hover {{background:{p['subtle']};border-color:{p['line_strong']};color:{p['text']};}}
+QToolButton[kind='reveal']:pressed, QToolButton[kind='reveal']:checked {{background:{p['subtle']};color:{p['text']};border-color:{p['line_strong']};}}
+QToolButton[kind='reveal']:focus {{border-color:{p['accent']};}}
 QComboBox::drop-down {{border:0;width:24px;}}
 QComboBox QAbstractItemView {{background:{p['surface']};color:{p['text']};selection-background-color:{p['subtle']};border:1px solid {p['line']};}}
 QProgressBar {{background:{p['subtle']};border:0;border-radius:2px;}}
@@ -902,7 +953,7 @@ QScrollBar::handle:vertical {{background:{p['line_strong']};border-radius:2px;mi
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0;}}
 QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};padding:5px 8px;border-radius:6px;}}
 """)
-        self.brand_mark.setPixmap(icon("logo", p["on_primary"], 20).pixmap(20, 20))
+        self.brand_mark.setPixmap(icon("logo", p["on_primary"], 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
         for name, b in self.theme_buttons.items():
             b.setChecked(name == theme)
             b.setIcon(icon("sun" if name == "light" else "moon", p["primary"] if name == theme else p["muted"], 15))
@@ -978,7 +1029,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                     )
 
     def eventFilter(self, watched, event):
-        if event.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate) and isinstance(watched, (QMainWindow, QDialog)):
+        if watched is self and event.type() == QEvent.Type.DevicePixelRatioChange:
+            if hasattr(self, "palette_values"):
+                p = self.palette_values
+                self.brand_mark.setPixmap(icon("logo", p["on_primary"], 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
+            self._refresh_qr()
+        elif event.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate) and isinstance(watched, (QMainWindow, QDialog)):
             if watched is self or self.isAncestorOf(watched):
                 # Qt can refresh the native caption after show/activation.
                 # Reapply custom colors after that refresh, including mid-fade.
@@ -1086,6 +1142,8 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         copy_all = self._activity_dialog_copy = QPushButton("复制全部")
         copy_all.setProperty("kind", "outline")
         copy_all.setFixedHeight(30)
+        copy_all.setAutoDefault(False)
+        copy_all.setDefault(False)
         copy_timer = QTimer(copy_all)
         copy_timer.setSingleShot(True)
         copy_timer.timeout.connect(lambda: copy_all.setText("复制全部"))
@@ -1104,6 +1162,8 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         clear_btn = self._activity_dialog_clear = QPushButton("清空")
         clear_btn.setProperty("kind", "outline")
         clear_btn.setFixedHeight(30)
+        clear_btn.setAutoDefault(False)
+        clear_btn.setDefault(False)
         clear_btn.clicked.connect(self.clear_activity_log)
         top.addWidget(clear_btn)
         layout.addLayout(top)
@@ -1167,7 +1227,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             f"background:{p['accent_bg'] if live else p['subtle']};"
             "padding:3px 10px;border-radius:11px;font-weight:600;",
         )
-        mode = "amber" if state["paused"] and live else "red" if state["active"] and live else "accent" if live else None
+        mode = "amber" if (state["active"] and state["paused"] and live) else "red" if (state["active"] and live) else "accent" if live else None
         self._set_label_text(self.state_label, "●  " + state["state_text"])
         self._set_cached_style(
             "state",
@@ -1177,7 +1237,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             "padding:3px 10px;border-radius:11px;font-weight:600;",
         )
         self._set_label_text(self.clock_label, state["duration_text"])
-        self._set_label_text(self.clock_caption, "上次录制时长" if not state["active"] and state["bytes"] else "录制时长")
+        self._set_label_text(self.clock_caption, "上次录制时长" if not state["active"] and (state["bytes"] or state["duration_ms"]) else "录制时长")
         self._set_label_text(self.size_label, state["size_text"])
         self._set_label_text(
             self.threshold_label,
@@ -1209,8 +1269,16 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self.sound_switch.blockSignals(False)
         if self.sound_muted_label.isVisible() == state["sound_enabled"]:
             self.sound_muted_label.setVisible(not state["sound_enabled"])
-        for item in self.sound_vars.values():
+        for action, item in self.sound_vars.items():
+            desired = state["sound_actions"].get(action, True)
+            if item.isChecked() != desired:
+                item.blockSignals(True)
+                item.setChecked(desired)
+                item.blockSignals(False)
             item.set_dimmed(not state["sound_enabled"])
+        can_reconnect = not live and not self._busy and not state["busy"]
+        if self.reconnect_button.isHidden() == can_reconnect:
+            self.reconnect_button.setVisible(can_reconnect)
         for action, b in self.action_buttons.items():
             enabled = state["allowed"][action] and not self._busy and not state["busy"]
             if b.isEnabled() != enabled:
@@ -1227,16 +1295,25 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         self._set_label_text(self.status_bar, state["message"] or ("●  已连接，手机与电脑状态同步" if self.remote else "●  已连接，手机遥控未开启"))
 
     def _preview(self, action, log=True):
-        if self.player:
-            try:
+        try:
+            if self.player is None and not self._player_injected:
+                self.player = AudioPlayer()
+            if self.player:
                 self.player.play(action)
                 if log:
                     self._log("试听：" + LABELS.get(action, "大小提醒"), level="info")
-            except (OSError, RuntimeError) as exc:
-                self._log("提示音播放失败：" + str(exc), level="red")
+        except (OSError, RuntimeError) as exc:
+            self._log("提示音播放失败：" + str(exc), level="red")
+
+    def reconnect_obs(self):
+        if self.closed or self._busy:
+            return
+        self.controller.reconnect()
+        self._log("正在手动重新连接 OBS…", level="info")
+        self._tick()
 
     def perform(self, action):
-        if self._busy:
+        if self._busy or self.closed:
             return
         self._busy = True
         self.controller.submit(action).add_done_callback(lambda result: self.events.put(("command_result", result)))
@@ -1398,19 +1475,31 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             return
         p = getattr(self, "palette_values", PALETTES["light"])
         target_url = self.remote.url(self.address_combo.currentData())
-        cache_key = (target_url, p["qr_fg"], p["qr_bg"])
+        dpr = max(2, int(math.ceil(self.devicePixelRatioF())))
+        cache_key = (target_url, p["qr_fg"], p["qr_bg"], dpr)
         if self._qr_cache[0] == cache_key and self._qr_cache[1] is not None:
             self.qr_label.setPixmap(self._qr_cache[1])
             return
-        code = qrcode.QRCode(box_size=4, border=2)
+        code = qrcode.QRCode(box_size=1, border=2)
         code.add_data(target_url)
         code.make(fit=True)
-        image = code.make_image(fill_color=p["qr_fg"], back_color=p["qr_bg"]).convert("RGB")
-        data = image.tobytes()
-        qt_image = QImage(data, image.width, image.height, image.width * 3, QImage.Format.Format_RGB888).copy()
-        pixmap = QPixmap.fromImage(qt_image).scaled(
-            104, 104, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation
-        )
+        matrix = code.get_matrix()
+        modules = len(matrix)
+        canvas_px = 104 * dpr
+        cell = max(1, canvas_px // modules)
+        offset = (canvas_px - cell * modules) // 2
+        pixmap = QPixmap(canvas_px, canvas_px)
+        pixmap.fill(QColor(p["qr_bg"]))
+        painter = QPainter(pixmap)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(p["qr_fg"]))
+        for row_index, row in enumerate(matrix):
+            y = offset + row_index * cell
+            for col_index, dark in enumerate(row):
+                if dark:
+                    painter.drawRect(offset + col_index * cell, y, cell, cell)
+        painter.end()
+        pixmap.setDevicePixelRatio(dpr)
         self._qr_cache = (cache_key, pixmap)
         self.qr_label.setPixmap(pixmap)
 
@@ -1443,7 +1532,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 if self.pairing_identity is None:
                     self.pairing_identity = PairingIdentity.persistent()
                 self.pairing_identity.rotate()
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(parent, "配对未重置", str(exc))
             return
         if self.remote:
@@ -1511,7 +1600,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         password.setEchoMode(QLineEdit.EchoMode.Password)
         password.setPlaceholderText("与 OBS WebSocket 密码保持一致")
         for title, widget in (("OBS 地址", host), ("OBS 端口", port), ("OBS 密码", password)):
-            field = NumberField(widget, title) if isinstance(widget, QAbstractSpinBox) else widget
+            if isinstance(widget, QAbstractSpinBox):
+                field = NumberField(widget, title)
+            elif widget is password:
+                field = PasswordField(widget, title)
+            else:
+                field = widget
             field.setMinimumHeight(34)
             obs_form.addRow(title, field)
         obs_layout.addLayout(obs_form)
@@ -1551,6 +1645,8 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         reset_pairing = QPushButton("重置所有手机配对")
         reset_pairing.setProperty("kind", "outline")
         reset_pairing.setFixedHeight(32)
+        reset_pairing.setAutoDefault(False)
+        reset_pairing.setDefault(False)
         reset_pairing.clicked.connect(self.reset_phone_pairing)
         reset_pairing.setToolTip("更换配对凭证，所有旧链接和已配对浏览器立即失效")
         layout.addWidget(reset_pairing)
@@ -1558,6 +1654,8 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         save_button = QPushButton("保存并应用")
         save_button.setProperty("action", "start")
         save_button.setFixedHeight(40)
+        save_button.setAutoDefault(True)
+        save_button.setDefault(True)
         layout.addWidget(save_button)
 
         def apply():
@@ -1620,6 +1718,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         )
         dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
         dialog.button(QMessageBox.StandardButton.Ok).setText("知道了")
+        dialog.finished.connect(lambda *_: self._finish_theme_transition())
         dialog.open()
 
     def closeEvent(self, event):
@@ -1658,6 +1757,10 @@ def main():
         window.show()
         window.raise_()
         window.activateWindow()
+        for dialog in window.findChildren(QDialog):
+            if dialog.isVisible():
+                dialog.raise_()
+                dialog.activateWindow()
 
     instance.activate.connect(activate)
     application.aboutToQuit.connect(instance.close)

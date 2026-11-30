@@ -189,6 +189,76 @@ class ProtocolTests(unittest.TestCase):
         self.assertAlmostEqual(timeouts[1], 1.3)
         self.assertAlmostEqual(timeouts[2], 2.5)
 
+    def test_close_after_4009_close_frame_releases_underlying_socket(self):
+        from websockets.sync.server import serve
+
+        def handler(connection):
+            connection.send(json.dumps({"op": 0, "d": {"rpcVersion": 1, "authentication": {"salt": "s", "challenge": "c"}}}))
+            connection.recv()
+            connection.close(code=4009, reason="Authentication failed.")
+
+        server = serve(handler, "127.0.0.1", 0)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        created = []
+        original_factory = core.websocket.create_connection
+
+        def capture_factory(*args, **kwargs):
+            ws = original_factory(*args, **kwargs)
+            created.append(ws)
+            return ws
+
+        try:
+            client = core.OBSWebSocketClient("127.0.0.1", server.socket.getsockname()[1], "wrong", socket_factory=capture_factory)
+            with self.assertRaisesRegex(core.OBSRequestError, "密码"):
+                client.connect()
+            self.assertIsNone(client.ws)
+            self.assertEqual(len(created), 1)
+            self.assertIsNone(created[0].sock)
+        finally:
+            server.shutdown()
+            worker.join(timeout=2)
+
+    def test_websocket_exceptions_are_translated_to_standard_errors(self):
+        import websocket
+        cases = (
+            (websocket.WebSocketTimeoutException("timed out"), TimeoutError, "超时"),
+            (websocket.WebSocketConnectionClosedException("closed"), ConnectionError, "断开"),
+            (websocket.WebSocketBadStatusException("404", 404), ConnectionError, "OBS WebSocket"),
+            (websocket.WebSocketAddressException("gaierror"), ConnectionError, "解析"),
+        )
+        for exc, expected_type, pattern in cases:
+            with self.subTest(exc=type(exc).__name__):
+                sock = MagicMock()
+                sock.recv.side_effect = exc
+                client = core.OBSWebSocketClient("127.0.0.1", 4455, "", socket_factory=lambda *a, **k: sock)
+                with self.assertRaisesRegex(expected_type, pattern):
+                    client.connect()
+                sock.recv.side_effect = None
+                client.ws = sock
+                sock.send.side_effect = exc
+                with self.assertRaisesRegex(expected_type, pattern):
+                    client.request("GetRecordStatus")
+
+    def test_invalid_utf8_frame_raises_connection_error_not_request_error(self):
+        import websocket
+        fake_ws = MagicMock(spec=websocket.WebSocket)
+        fake_ws.readlock = threading.Lock()
+        fake_ws.recv_data.return_value = (websocket.ABNF.OPCODE_TEXT, b"\xff\xfe")
+        client = core.OBSWebSocketClient("127.0.0.1", 4455, "")
+        client.ws = fake_ws
+        with self.assertRaisesRegex(ConnectionError, "无法解析"):
+            client.request("GetRecordStatus")
+
+    def test_handshake_rejects_non_string_auth_fields(self):
+        for bad_auth in ({"salt": 123, "challenge": "c"}, {"salt": "", "challenge": "c"}):
+            with self.subTest(bad_auth=bad_auth):
+                sock = MagicMock()
+                sock.recv.return_value = json.dumps({"op": 0, "d": {"rpcVersion": 1, "authentication": bad_auth}})
+                client = core.OBSWebSocketClient("127.0.0.1", 4455, "secret", socket_factory=lambda *a, **k: sock)
+                with self.assertRaisesRegex(RuntimeError, "认证握手数据无效"):
+                    client.connect()
+
 
 class FakeOBS:
     def __init__(self):
@@ -904,6 +974,21 @@ class ControllerTests(unittest.TestCase):
                 worker.join(2)
         self.assertFalse(self.controller.snapshot()["sound_enabled"])
 
+    def test_inactive_status_ignores_stale_paused_flag(self):
+        self.controller._observe({"outputActive": False, "outputPaused": True, "outputBytes": 0, "outputDuration": 0})
+        snap = self.controller.snapshot()
+        self.assertFalse(snap["paused"])
+        self.assertEqual(snap["state_text"], "准备就绪")
+
+    def test_saving_unchanged_config_while_disconnected_wakes_reconnect(self):
+        self.controller._last_error = "无法连接 OBS：refused"
+        candidate = settings.AppConfig(threshold_gb=5.0)
+        with patch.object(candidate, "save"):
+            self.controller.apply_connection_config(candidate)
+        self.assertEqual(self.controller._last_error, "")
+        self.assertTrue(self.controller._reconnect.is_set())
+        self.assertTrue(self.controller._wake.is_set())
+
 
 class SettingsTests(unittest.TestCase):
     def test_empty_appdata_falls_back_to_home_directory(self):
@@ -1169,6 +1254,51 @@ class SettingsTests(unittest.TestCase):
              patch("remote_server.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("192.168.1.33", 0))]):
             sock.return_value.__enter__.side_effect = OSError()
             self.assertEqual(lan_addresses(), ["192.168.1.33"])
+
+    def test_validate_obs_host_rejects_unspecified_multicast_and_dots(self):
+        for bad in ("0.0.0.0", "::", "[::]", "224.0.0.1", "ff02::1", ".", ".."):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    settings.validate_obs_host(bad)
+        for local in ("127.0.0.1", "127.0.0.2", "localhost", "localhost.", "::1", "[::1]", "[0:0:0:0:0:0:0:1]"):
+            with self.subTest(local=local):
+                self.assertTrue(settings.is_local_obs_host(local))
+        self.assertFalse(settings.is_local_obs_host("192.168.1.50"))
+
+    def test_whitespace_appdata_and_non_string_obs_password_fall_back_safely(self):
+        import importlib.util
+        import os
+        spec = importlib.util.spec_from_file_location("_platform_support_ws", Path(__file__).parent / "platform_support.py")
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(os.environ, {"APPDATA": "   "}, clear=False):
+            spec.loader.exec_module(module)
+            self.assertEqual(module.APP_DIR, Path.home() / "OBSAudioMonitor")
+            self.assertEqual(module.detect_obs_websocket_settings(), ("127.0.0.1", 4455, ""))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "obs-studio" / "plugin_config" / "obs-websocket" / "config.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"server_enabled": "invalid", "server_password": True}), encoding="utf-8")
+            with patch.dict(os.environ, {"APPDATA": temporary}, clear=False):
+                self.assertEqual(module.detect_obs_websocket_settings(), ("127.0.0.1", 4455, ""))
+
+    def test_lan_addresses_skips_clash_tun_probe_and_prefers_real_lan_adapter(self):
+        from remote_server import lan_addresses
+        def fake_connect(addr):
+            target_ip = addr[0]
+            sock.__enter__.return_value.getsockname.return_value = ("198.18.0.1", 12345) if target_ip == "192.0.2.1" else ("192.168.50.88", 12345)
+        sock = MagicMock()
+        sock.__enter__.return_value.connect.side_effect = fake_connect
+        with patch("remote_server.socket.socket", return_value=sock), \
+             patch("remote_server.socket.gethostbyname_ex", return_value=("pc", [], ["192.168.56.1", "192.168.50.88"])):
+            self.assertEqual(lan_addresses(), ["192.168.50.88", "192.168.56.1"])
+
+    def test_load_rounds_threshold_gb_to_single_decimal(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(settings, "CONFIG_PATH", Path(tmp) / "config.json"), \
+             patch.object(settings, "detect_obs_websocket_settings", return_value=("127.0.0.1", 4455, "")), \
+             patch.object(settings, "WindowsCredentialStore") as store:
+            store.return_value.read.return_value = ""
+            settings.CONFIG_PATH.write_text(json.dumps({"threshold_gb": 2.34}), encoding="utf-8")
+            self.assertEqual(settings.AppConfig.load().threshold_gb, 2.3)
 
 
 class DesktopTests(unittest.TestCase):
@@ -1739,6 +1869,83 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNone(self.app._theme_animation)
         self.assertEqual(self.app._theme_overlays, [])
 
+    def test_enter_key_in_settings_saves_instead_of_resetting_pairing(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLineEdit
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        dialog.show()
+        self.qt.processEvents()
+        host_edit = dialog.findChildren(QLineEdit)[0]
+        host_edit.setFocus()
+        self.qt.processEvents()
+        with patch.object(self.app, "reset_phone_pairing") as reset_mock, \
+             patch.object(self.app, "apply_settings", return_value=self.config) as save_mock:
+            QTest.keyClick(host_edit, Qt.Key.Key_Return)
+            self.qt.processEvents()
+        reset_mock.assert_not_called()
+        save_mock.assert_called_once()
+
+    def test_password_field_toggles_visibility_without_breaking_widget_counts(self):
+        from desktop_ui import NumberField, PasswordField
+        from PySide6.QtWidgets import QLineEdit
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        self.assertEqual(len(dialog.findChildren(NumberField)), 3)
+        user_edits = [e for e in dialog.findChildren(QLineEdit) if e.objectName() != "qt_spinbox_lineedit"]
+        self.assertEqual(len(user_edits), 2)
+        self.assertIs(dialog.findChildren(QLineEdit)[0], user_edits[0])
+        pw_field = dialog.findChild(PasswordField)
+        self.assertIsNotNone(pw_field)
+        self.assertIs(pw_field.edit, user_edits[1])
+        self.assertEqual(pw_field.edit.echoMode(), QLineEdit.EchoMode.Password)
+        pw_field.toggle.click()
+        self.assertEqual(pw_field.edit.echoMode(), QLineEdit.EchoMode.Normal)
+        self.assertEqual(pw_field.toggle.text(), "隐藏")
+        pw_field.toggle.click()
+        self.assertEqual(pw_field.edit.echoMode(), QLineEdit.EchoMode.Password)
+        self.assertEqual(pw_field.toggle.text(), "显示")
+
+    def test_reconnect_button_visibility_and_action(self):
+        self.app._tick()
+        self.assertFalse(self.app.reconnect_button.isHidden())
+        with patch.object(self.app.controller, "reconnect") as reconnect_mock:
+            self.app.reconnect_button.click()
+        reconnect_mock.assert_called_once()
+        self.app.controller._observe({"outputActive": False, "outputBytes": 0})
+        self.app._tick()
+        self.assertTrue(self.app.reconnect_button.isHidden())
+
+    def test_refresh_qr_renders_integer_hidpi_pixmap_and_caches_by_dpr(self):
+        self._fake_phone_service()
+        self.app._known_addresses = ["192.0.2.10"]
+        self.app._sync_remote_ui(discover=False)
+        key, cached = self.app._qr_cache
+        self.assertGreaterEqual(key[3], 2)
+        self.assertGreaterEqual(cached.devicePixelRatio(), 2.0)
+        self.assertEqual(cached.deviceIndependentSize().toSize().width(), 104)
+        self.assertEqual(cached.deviceIndependentSize().toSize().height(), 104)
+        pixmap = self.app.qr_label.pixmap()
+        self.assertFalse(pixmap.isNull())
+        self.assertEqual(pixmap.deviceIndependentSize().toSize().width(), 104)
+        self.assertEqual(pixmap.deviceIndependentSize().toSize().height(), 104)
+        with patch.object(self.app, "devicePixelRatioF", return_value=3.0):
+            self.app._refresh_qr()
+        key3, cached3 = self.app._qr_cache
+        self.assertEqual(key3[3], 3)
+        self.assertEqual(cached3.devicePixelRatio(), 3.0)
+        self.assertEqual(cached3.size().width(), 312)
+
+    def test_preview_lazily_recovers_audio_player_after_startup_failure(self):
+        fake_player = MagicMock()
+        self.app.player = None
+        self.app._player_injected = False
+        with patch("desktop_ui.AudioPlayer", return_value=fake_player) as factory:
+            self.app._preview("start")
+        factory.assert_called_once()
+        fake_player.play.assert_called_once_with("start")
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):
@@ -2059,6 +2266,55 @@ class RemoteTests(unittest.TestCase):
         with patch.object(self.config, "save"):
             with self.request("/api/sound", {"enabled": False}) as response:
                 self.assertNotIn("last_file", json.load(response)["state"])
+
+    def test_malformed_origin_port_returns_403_without_crashing(self):
+        import http.client
+        for bad_origin in ("http://127.0.0.1:abc", "http://127.0.0.1:99999", "http://127.0.0.1:0"):
+            with self.subTest(bad_origin=bad_origin):
+                conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=2)
+                try:
+                    conn.request("GET", "/api/status", headers={"Origin": bad_origin, "X-OBS-Token": self.server.token})
+                    resp = conn.getresponse()
+                    resp.read()
+                    self.assertEqual(resp.status, 403)
+                finally:
+                    conn.close()
+
+    def test_sec_fetch_site_blocks_cross_port_same_site_requests(self):
+        for site, expected in (("cross-site", 403), ("same-site", 403), ("same-origin", 200), ("none", 200)):
+            with self.subTest(site=site):
+                req = urllib.request.Request(
+                    f"{self.base}/api/status",
+                    headers={"Sec-Fetch-Site": site, "X-OBS-Token": self.server.token},
+                )
+                if expected == 200:
+                    with urllib.request.urlopen(req, timeout=2) as response:
+                        self.assertEqual(response.status, 200)
+                else:
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req, timeout=2)
+                    self.assertEqual(ctx.exception.code, 403)
+
+    def test_multiple_and_sibling_cookies_authenticate_and_renew_cleanly(self):
+        req = urllib.request.Request(
+            f"{self.base}/api/status",
+            headers={"Cookie": f"other:val=1; obs_monitor_pairing=stale; obs_monitor_pairing={self.server.token}"},
+        )
+        with urllib.request.urlopen(req, timeout=2) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn(self.server.token, response.headers.get("Set-Cookie", ""))
+
+    def test_transfer_encoding_post_is_rejected(self):
+        import socket
+        with socket.create_connection(("127.0.0.1", self.server.port), timeout=2) as client:
+            payload = (
+                f"POST /api/control HTTP/1.1\r\nHost: localhost\r\n"
+                f"X-OBS-Token: {self.server.token}\r\nContent-Type: application/json\r\n"
+                f"Transfer-Encoding: chunked\r\n\r\n12\r\n{{\"action\":\"start\"}}\r\n0\r\n\r\n"
+            ).encode("ascii")
+            client.sendall(payload)
+            self.assertIn(b"400", client.recv(4096).split(b"\r\n")[0])
+        self.assertEqual(self.fake.requests, [])
 
 
 if __name__ == "__main__":

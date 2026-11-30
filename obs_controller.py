@@ -20,6 +20,18 @@ class OBSRequestError(RuntimeError):
     pass
 
 
+def _raise_ws_error(exc):
+    if isinstance(exc, websocket.WebSocketTimeoutException):
+        raise TimeoutError("OBS 响应超时") from exc
+    if isinstance(exc, websocket.WebSocketConnectionClosedException):
+        raise ConnectionError("OBS 连接已断开") from exc
+    if isinstance(exc, websocket.WebSocketBadStatusException):
+        raise ConnectionError("目标端口不是 OBS WebSocket 服务，请检查端口设置") from exc
+    if isinstance(exc, websocket.WebSocketAddressException):
+        raise ConnectionError("无法解析 OBS 地址，请检查主机名或 IP") from exc
+    raise ConnectionError("OBS WebSocket 通信异常") from exc
+
+
 class OBSWebSocketClient:
     """OBS WebSocket v5. One controller thread owns all requests."""
 
@@ -35,30 +47,35 @@ class OBSWebSocketClient:
         return base64.b64encode(hashlib.sha256((secret + challenge).encode()).digest()).decode()
 
     def _recv_json(self):
-        if isinstance(self.ws, websocket.WebSocket):
-            with self.ws.readlock:
-                opcode, raw_data = self.ws.recv_data()
-            if opcode == websocket.ABNF.OPCODE_CLOSE:
-                if isinstance(raw_data, (bytes, bytearray)) and len(raw_data) >= 2:
-                    code = struct.unpack("!H", raw_data[:2])[0]
-                    if code == 4009:
-                        raise OBSRequestError("OBS 认证失败，请检查密码")
-                    if code in (4006, 4007, 4010, 4011):
-                        raise OBSRequestError(f"OBS WebSocket 握手被拒绝（错误码 {code}）")
-                raise ConnectionError("OBS 连接已断开")
-            if opcode == websocket.ABNF.OPCODE_TEXT:
-                raw = raw_data.decode("utf-8") if isinstance(raw_data, (bytes, bytearray)) else raw_data
-            elif opcode == websocket.ABNF.OPCODE_BINARY:
-                raw = raw_data
+        try:
+            if isinstance(self.ws, websocket.WebSocket):
+                with self.ws.readlock:
+                    opcode, raw_data = self.ws.recv_data()
+                if opcode == websocket.ABNF.OPCODE_CLOSE:
+                    if isinstance(raw_data, (bytes, bytearray)) and len(raw_data) >= 2:
+                        code = struct.unpack("!H", raw_data[:2])[0]
+                        if code == 4009:
+                            raise OBSRequestError("OBS 认证失败，请检查密码")
+                        if code in (4006, 4007, 4010, 4011):
+                            raise OBSRequestError(f"OBS WebSocket 握手被拒绝（错误码 {code}）")
+                    raise ConnectionError("OBS 连接已断开")
+                if opcode == websocket.ABNF.OPCODE_TEXT:
+                    raw = raw_data.decode("utf-8") if isinstance(raw_data, (bytes, bytearray)) else raw_data
+                elif opcode == websocket.ABNF.OPCODE_BINARY:
+                    raw = raw_data
+                else:
+                    raw = ""
             else:
-                raw = ""
-        else:
-            raw = self.ws.recv()
+                raw = self.ws.recv()
+        except websocket.WebSocketException as exc:
+            _raise_ws_error(exc)
+        except UnicodeDecodeError as exc:
+            raise ConnectionError("OBS 返回了无法解析的消息") from exc
         if raw is None or raw == "" or raw == b"":
             raise ConnectionError("OBS 连接已断开")
         try:
             message = json.loads(raw)
-        except json.JSONDecodeError as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ConnectionError("OBS 返回了无法解析的消息") from exc
         if not isinstance(message, dict):
             raise ConnectionError("OBS 返回了无效的消息格式")
@@ -67,7 +84,10 @@ class OBSWebSocketClient:
     def connect(self):
         self.close()
         host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
-        self.ws = self.socket_factory(f"ws://{host}:{self.port}", timeout=self.timeout, suppress_origin=True)
+        try:
+            self.ws = self.socket_factory(f"ws://{host}:{self.port}", timeout=self.timeout, suppress_origin=True)
+        except websocket.WebSocketException as exc:
+            _raise_ws_error(exc)
         try:
             hello = self._recv_json()
             if hello.get("op") != 0:
@@ -76,12 +96,21 @@ class OBSWebSocketClient:
             hello_data = hello.get("d") if isinstance(hello.get("d"), dict) else {}
             auth = hello_data.get("authentication")
             if auth:
-                if not isinstance(auth, dict) or "salt" not in auth or "challenge" not in auth:
+                if (
+                    not isinstance(auth, dict)
+                    or not isinstance(auth.get("salt"), str)
+                    or not isinstance(auth.get("challenge"), str)
+                    or not auth["salt"]
+                    or not auth["challenge"]
+                ):
                     raise RuntimeError("OBS 认证握手数据无效")
                 if not self.password:
                     raise OBSRequestError("请在连接设置中填写 OBS WebSocket 密码")
                 data["authentication"] = self.build_authentication(self.password, auth["salt"], auth["challenge"])
-            self.ws.send(json.dumps({"op": 1, "d": data}))
+            try:
+                self.ws.send(json.dumps({"op": 1, "d": data}))
+            except websocket.WebSocketException as exc:
+                _raise_ws_error(exc)
             identified = self._recv_json()
             if identified.get("op") != 2:
                 raise OBSRequestError("OBS 认证失败，请检查密码")
@@ -97,7 +126,10 @@ class OBSWebSocketClient:
         data = {"requestType": request_type, "requestId": request_id}
         if request_data is not None:
             data["requestData"] = request_data
-        self.ws.send(json.dumps({"op": 6, "d": data}))
+        try:
+            self.ws.send(json.dumps({"op": 6, "d": data}))
+        except websocket.WebSocketException as exc:
+            _raise_ws_error(exc)
         deadline = time.monotonic() + self.timeout
         has_settimeout = hasattr(self.ws, "settimeout")
         try:
@@ -155,10 +187,20 @@ class OBSWebSocketClient:
     def close(self):
         connection, self.ws = self.ws, None
         if connection:
-            try:
-                connection.close()
-            except Exception:
-                pass
+            if isinstance(connection, websocket.WebSocket):
+                try:
+                    connection.close(timeout=0)
+                except Exception:
+                    pass
+                try:
+                    connection.shutdown()
+                except Exception:
+                    pass
+            else:
+                try:
+                    connection.close()
+                except Exception:
+                    pass
 
 
 def format_size(size):
@@ -254,7 +296,7 @@ class OBSController:
                          duration_text=duration_text)
         state["data_age_ms"] = None if sampled is None else max(0, int((time.monotonic() - sampled) * 1000))
         state["stale"] = not state["connected"] or sampled is None or state["data_age_ms"] > 3000
-        state["state_text"] = "未连接" if not state["connected"] else "已暂停" if state["paused"] else "录制中" if state["active"] else "准备就绪"
+        state["state_text"] = "未连接" if not state["connected"] else "已暂停" if (state["active"] and state["paused"]) else "录制中" if state["active"] else "准备就绪"
         if state["connected"] and state["stale"]:
             state["state_text"] = "数据已过期"
         connected, active, paused = state["connected"] and not state["stale"], state["active"], state["paused"]
@@ -396,6 +438,12 @@ class OBSController:
                         self._fail_pending("OBS 连接设置已更改，旧操作已取消，请确认新连接的状态")
                         old_client = self._client
                         self._wake.set()
+                    elif not self._state["connected"] and not self._state["busy"]:
+                        self._reconnect.set()
+                        self._last_error = ""
+                        self._state["message"] = "正在重新连接 OBS…"
+                        old_client = self._client
+                        self._wake.set()
             finally:
                 if changed:
                     with self._lock:
@@ -406,7 +454,8 @@ class OBSController:
         return previous
 
     def _observe_locked(self, data, notify=True):
-        current = {"active": bool(data.get("outputActive")), "paused": bool(data.get("outputPaused")),
+        active = bool(data.get("outputActive"))
+        current = {"active": active, "paused": bool(data.get("outputPaused")) if active else False,
                    "bytes": max(0, int(data.get("outputBytes") or 0)),
                    "duration_ms": max(0, int(data.get("outputDuration") or 0))}
         events = []
@@ -555,7 +604,7 @@ class OBSController:
                 self._state["busy"] = False
             if request_sent:
                 future.set_exception(ConnectionError("连接中断，操作结果未知；请查看 OBS 状态后再操作"))
-            elif isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
+            elif isinstance(exc, ValueError) and not isinstance(exc, (json.JSONDecodeError, UnicodeError)):
                 future.set_exception(OBSRequestError(str(exc)))
             else:
                 future.set_exception(ConnectionError("OBS 连接中断，操作未执行"))

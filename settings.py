@@ -17,18 +17,42 @@ LOCAL_OBS_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 _save_lock = threading.Lock()
 
 
+def is_local_obs_host(host: str) -> bool:
+    candidate = host.strip()
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+    if candidate.casefold().rstrip(".") == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(candidate).is_loopback
+    except ValueError:
+        return False
+
+
 def validate_obs_host(raw_host):
     address = raw_host.strip() or "127.0.0.1"
     if any(ord(c) < 32 or c.isspace() or c in "/?#@\\%" for c in address):
         raise ValueError("OBS 地址请只填写 IP 或主机名")
+    if not address.strip("."):
+        raise ValueError("OBS 地址请只填写 IP 或主机名")
+    candidate = address[1:-1] if address.startswith("[") and address.endswith("]") else address
     if "[" in address or "]" in address or ":" in address:
-        candidate = address[1:-1] if address.startswith("[") and address.endswith("]") else address
         if "[" in candidate or "]" in candidate:
             raise ValueError("OBS 地址请只填写 IP 或主机名，端口请在下方单独填写")
         try:
-            ipaddress.IPv6Address(candidate)
+            parsed = ipaddress.IPv6Address(candidate)
         except ValueError as exc:
             raise ValueError("OBS 地址请只填写 IP 或主机名，端口请在下方单独填写") from exc
+    else:
+        try:
+            parsed = ipaddress.ip_address(candidate)
+        except ValueError:
+            parsed = None
+    if parsed is not None:
+        if parsed.is_unspecified:
+            raise ValueError("0.0.0.0 / :: 是监听地址，连接本机 OBS 请填写 127.0.0.1")
+        if parsed.is_multicast:
+            raise ValueError("OBS 地址不能使用组播地址，请填写单播 IP 或主机名")
     return address
 
 
@@ -67,7 +91,7 @@ class AppConfig:
                 result.obs_host = validate_obs_host(raw["obs_host"])
             except ValueError:
                 result.obs_host = host
-        if not stored_password and result.obs_host.casefold() not in LOCAL_OBS_HOSTS:
+        if not stored_password and not is_local_obs_host(result.obs_host):
             result.obs_password = ""
         for key in ("obs_port", "remote_port"):
             raw_value = raw.get(key, getattr(result, key))
@@ -90,11 +114,13 @@ class AppConfig:
         if not isinstance(raw_threshold, bool):
             try:
                 threshold = float(raw_threshold)
-                if math.isfinite(threshold) and 0.1 <= threshold <= 102400:
-                    result.threshold_gb = threshold
+                if math.isfinite(threshold):
+                    rounded = round(threshold, 1)
+                    if 0.1 <= rounded <= 102400:
+                        result.threshold_gb = rounded
             except (TypeError, ValueError, OverflowError):
                 pass
-        if result.remote_enabled and result.obs_port == result.remote_port and result.obs_host.casefold() in LOCAL_OBS_HOSTS:
+        if result.remote_enabled and result.obs_port == result.remote_port and is_local_obs_host(result.obs_host):
             result.remote_port = 8765 if result.remote_port != 8765 else 8766
         return result
 

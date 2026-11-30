@@ -9,7 +9,6 @@ import threading
 import time
 from concurrent.futures import TimeoutError as FutureTimeout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -57,7 +56,13 @@ def _same_origin(origin, host_header):
     try:
         parsed_origin = urlsplit(origin)
         parsed_host = urlsplit("http://" + host_header)
+        raw_origin_port = parsed_origin.port
+        raw_host_port = parsed_host.port
+        origin_port = 80 if raw_origin_port is None else raw_origin_port
+        host_port = 80 if raw_host_port is None else raw_host_port
     except ValueError:
+        return False
+    if not (1 <= origin_port <= 65535 and 1 <= host_port <= 65535):
         return False
     if (parsed_origin.scheme.casefold() != "http" or parsed_origin.path != ""
             or parsed_origin.query or parsed_origin.fragment
@@ -70,7 +75,7 @@ def _same_origin(origin, host_header):
         return False
     if parsed_origin.hostname.casefold() != parsed_host.hostname.casefold():
         return False
-    return (parsed_origin.port or 80) == (parsed_host.port or 80)
+    return origin_port == host_port
 
 
 def _public_state(state):
@@ -82,17 +87,25 @@ def _public_state(state):
 def lan_addresses():
     addresses = []
     preferred = None
+    # VPN benchmark addresses (198.18/15) are not reachable from a phone's Wi-Fi.
+    benchmark = ipaddress.ip_network("198.18.0.0/15")
+    cgnat = ipaddress.ip_network("100.64.0.0/10")
+    rfc1918_172 = ipaddress.ip_network("172.16.0.0/12")
     for target in ("192.0.2.1", "192.168.1.1", "10.0.0.1", "172.16.0.1"):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
                 probe.connect((target, 80))
                 candidate = probe.getsockname()[0]
-                if candidate and not candidate.startswith("127.") and candidate != "0.0.0.0":
-                    preferred = candidate
-                    addresses.append(preferred)
-                    break
-        except OSError:
+                parsed = ipaddress.IPv4Address(candidate)
+        except (OSError, ValueError):
             continue
+        if (parsed.is_loopback or parsed.is_link_local or parsed.is_unspecified
+                or parsed.is_multicast or parsed.is_reserved or parsed in benchmark):
+            continue
+        addresses.append(candidate)
+        if parsed.is_private and parsed not in cgnat:
+            preferred = candidate
+            break
     try:
         addresses.extend(socket.gethostbyname_ex(socket.gethostname())[2])
     except OSError:
@@ -103,10 +116,6 @@ def lan_addresses():
             addresses.extend(info[4][0] for info in infos if info[4])
         except OSError:
             pass
-    # VPN benchmark addresses (198.18/15) are not reachable from a phone's Wi-Fi.
-    benchmark = ipaddress.ip_network("198.18.0.0/15")
-    cgnat = ipaddress.ip_network("100.64.0.0/10")
-    rfc1918_172 = ipaddress.ip_network("172.16.0.0/12")
     valid = []
     for ip in dict.fromkeys(addresses):
         try:
@@ -198,27 +207,34 @@ class RemoteServer:
                 if not owner._accepting.is_set():
                     self.send_payload(503, {"ok": False, "message": "手机遥控已关闭"}, head_only=head_only)
                     return False
+                sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().casefold()
+                if sec_site and sec_site not in ("same-origin", "none"):
+                    self.send_payload(403, {"ok": False, "message": "请求来源无效"}, head_only=head_only)
+                    return False
                 origin = self.headers.get("Origin")
                 if origin and not _same_origin(origin, self.headers.get("Host", "")):
                     self.send_payload(403, {"ok": False, "message": "请求来源无效"}, head_only=head_only)
                     return False
                 provided = self.headers.get("X-OBS-Token", "")
-                cookie = SimpleCookie()
-                try:
-                    cookie.load(self.headers.get("Cookie", ""))
-                    saved = cookie[PAIRING_COOKIE].value if PAIRING_COOKIE in cookie else ""
-                except CookieError:
-                    saved = ""
+                pairing_cookies = []
+                for header_value in self.headers.get_all("Cookie") or ():
+                    for part in header_value.split(";"):
+                        name, sep, raw_value = part.partition("=")
+                        if sep and name.strip() == PAIRING_COOKIE:
+                            pairing_cookies.append(raw_value.strip())
                 token_at_auth = owner.token
                 expected = token_at_auth.encode("ascii")
                 header_match = bool(provided) and hmac.compare_digest(provided.encode("utf-8"), expected)
-                cookie_match = bool(saved) and hmac.compare_digest(saved.encode("utf-8"), expected)
+                cookie_match = any(
+                    bool(value) and '"' not in value and hmac.compare_digest(value.encode("utf-8"), expected)
+                    for value in pairing_cookies
+                )
                 if not (header_match or cookie_match):
                     self.send_payload(401, {"ok": False, "message": "此浏览器尚未配对，或电脑已重置配对。请粘贴电脑中的完整控制链接，或扫码连接。"}, head_only=head_only)
                     return False
                 self._pairing_token = token_at_auth
                 self._used_header_token = header_match
-                self._renew_pairing = not cookie_match
+                self._renew_pairing = not cookie_match or len(pairing_cookies) > 1
                 return True
 
             def do_GET(self):
@@ -248,6 +264,9 @@ class RemoteServer:
             def do_POST(self):
                 if not self.authenticated():
                     return
+                if self.headers.get("Transfer-Encoding") is not None:
+                    self.send_payload(400, {"ok": False, "message": "请求格式无效"})
+                    return
                 ctype = self.headers.get("Content-Type", "").split(";", 1)[0].strip().casefold()
                 if (ctype and ctype != "application/json") or (not ctype and not getattr(self, "_used_header_token", False)):
                     self.send_payload(400, {"ok": False, "message": "请求格式无效"})
@@ -276,7 +295,7 @@ class RemoteServer:
                     data = json.loads(body)
                     if not isinstance(data, dict):
                         raise ValueError("请求格式无效")
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, RecursionError):
                     self.send_payload(400, {"ok": False, "message": "请求格式无效"})
                     return
                 except OSError:
