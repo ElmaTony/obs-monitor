@@ -20,6 +20,11 @@ class OBSRequestError(RuntimeError):
     pass
 
 
+def _create_ws_connection(url, **options):
+    options.setdefault("http_no_proxy", ["*"])
+    return websocket.create_connection(url, **options)
+
+
 def _raise_ws_error(exc):
     if isinstance(exc, websocket.WebSocketTimeoutException):
         raise TimeoutError("OBS 响应超时") from exc
@@ -38,8 +43,10 @@ class OBSWebSocketClient:
     def __init__(self, host, port, password, socket_factory=None, timeout=2.5):
         self.host, self.port, self.password = host, port, password
         self.timeout = timeout
-        self.socket_factory = socket_factory or websocket.create_connection
+        self.socket_factory = socket_factory or _create_ws_connection
         self.ws = None
+        self._state_lock = threading.Lock()
+        self._connect_generation = 0
 
     @staticmethod
     def build_authentication(password, salt, challenge):
@@ -83,11 +90,22 @@ class OBSWebSocketClient:
 
     def connect(self):
         self.close()
+        with self._state_lock:
+            generation = self._connect_generation
         host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
         try:
-            self.ws = self.socket_factory(f"ws://{host}:{self.port}", timeout=self.timeout, suppress_origin=True)
+            ws = self.socket_factory(f"ws://{host}:{self.port}", timeout=self.timeout, suppress_origin=True)
         except websocket.WebSocketException as exc:
             _raise_ws_error(exc)
+        with self._state_lock:
+            if self._connect_generation != generation:
+                aborted = True
+            else:
+                self.ws = ws
+                aborted = False
+        if aborted:
+            self._close_connection(ws)
+            raise ConnectionError("OBS 连接已断开")
         try:
             hello = self._recv_json()
             if hello.get("op") != 0:
@@ -184,23 +202,29 @@ class OBSWebSocketClient:
             raise ValueError("OBS 未返回有效的帧率，无法确认录制切换的稳定状态")
         return denominator / numerator
 
+    @staticmethod
+    def _close_connection(connection):
+        if isinstance(connection, websocket.WebSocket):
+            try:
+                connection.close(timeout=0)
+            except Exception:
+                pass
+            try:
+                connection.shutdown()
+            except Exception:
+                pass
+        else:
+            try:
+                connection.close()
+            except Exception:
+                pass
+
     def close(self):
-        connection, self.ws = self.ws, None
+        with self._state_lock:
+            self._connect_generation += 1
+            connection, self.ws = self.ws, None
         if connection:
-            if isinstance(connection, websocket.WebSocket):
-                try:
-                    connection.close(timeout=0)
-                except Exception:
-                    pass
-                try:
-                    connection.shutdown()
-                except Exception:
-                    pass
-            else:
-                try:
-                    connection.close()
-                except Exception:
-                    pass
+            self._close_connection(connection)
 
 
 def format_size(size):
@@ -644,10 +668,10 @@ class OBSController:
                         continue
                     self._settle_seconds = min(30.0, max(0.2, 3 * frame_interval))
                     initial_events, _ = self._observe_locked(data)
+                    self._last_error = ""
                 for kind, payload in initial_events:
                     self.on_event(kind, payload)
                 self.on_event("log", "OBS 已连接")
-                self._last_error = ""
                 next_poll = time.monotonic() + self.interval
                 while not self._stop.is_set() and not self._reconnect.is_set():
                     self._wake.clear()
@@ -676,11 +700,19 @@ class OBSController:
                         self._wake.wait(max(0.01, min(self.interval, next_poll - time.monotonic())))
             except Exception as exc:
                 message = f"无法连接 OBS：{exc}"
-                self._update(connected=False, busy=False, message="未连接 OBS · 请打开 OBS 并检查 WebSocket 设置")
+                with self._lock:
+                    intentional = self._stop.is_set() or self._reconnect.is_set()
+                    if intentional:
+                        self._state.update(connected=False, busy=False)
+                        emit_error = False
+                    else:
+                        self._state.update(connected=False, busy=False, message="未连接 OBS · 请打开 OBS 并检查 WebSocket 设置")
+                        emit_error = message != self._last_error
+                        if emit_error:
+                            self._last_error = message
                 self._fail_pending("OBS 连接已断开，操作未执行")
-                if message != self._last_error and not self._stop.is_set():
+                if emit_error:
                     self.on_event("error", message)
-                    self._last_error = message
             finally:
                 with self._lock:
                     if self._client is client:

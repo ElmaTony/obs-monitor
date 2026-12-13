@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2.3.5
+
+- 修复 `OBSWebSocketClient` 默认连接受终端环境变量 `HTTP_PROXY` / `http_proxy`（如 Clash/v2ray 代理）劫持的问题，以及阻塞建连过程中跨线程调用 `close()` 可能遗留未关闭连接句柄的竞态；将 `OBSController` 主动重连或关闭期间清理旧连接与异常状态更新统一纳入线程安全保护，避免误报断连错误日志并覆盖重连提示。
+- 修复 `RemoteServer.stop()` 在存在挂起或慢速客户端连接时阻塞等待至 `socket` 超时导致桌面 UI 卡顿的问题；修复 `/api/control` 等待确认中途关闭遥控或重置配对时未取消已排队控制任务的问题，并补充 `CancelledError` 清晰提示；严格校验 `POST` 单一纯 ASCII 数字 `Content-Length` 头、遵循 RFC 9110 为 `204` 响应省略 `Content-Length`，修复 `RemoteServer.url()` 格式化裸 IPv6 地址，并修复 `lan_addresses()` 在仅含 `169.254.x.x` 或 `198.18.x.x` 地址时提前跳过 `getaddrinfo` 回退的问题。
+- 加固配置校验与系统兼容：`is_local_obs_host` 与 `validate_obs_host` 解包 IPv4-mapped IPv6 地址（如 `::ffff:127.0.0.1`、`::ffff:0.0.0.0`），拦截广播地址 `255.255.255.255`、控制字符与非法标签主机名；为 Windows 标题栏主题同步新增 `force` 强制重涂与窗口关闭 `HWND` 缓存清理（`clear_title_bar_cache`），修复弹窗销毁后句柄复用导致浅色标题栏残留的问题；完善 `AudioPlayer._valid_tone()` 音频参数校验及 `SingleInstance._receive()` 空连接守卫。
+- 修复桌面与手机端多项界面边界问题：为多行活动记录补充 `TextWrapAnywhere` 防止超长无空格文本截断，为 `ThemeOverlay` 清理与动画更新补充已销毁对象保护；修复首次未连接提示误标「数据已过期」、断线或过期状态下超阈值进度条仍显示红色的问题；设置窗口保存前强制 `interpretText()` 提交手动键入的数值并允许连接局域网远端 OBS 同端口；禁止在控制器处理操作期间触发手动重连、提示音失败回滚改用控制器最新快照、重置配对或清屏时同步恢复「已复制」状态；手机端防御非对象 JSON 响应空指针并在未配对状态下精确显示提示文案。
+- 新增 19 项 Python 回归测试与 3 项手机脚本测试（总计 228 项 Python 测试与 56 项手机脚本测试）。
+
 ## 2.3.4
 
 - 修复 `OBSWebSocketClient.close()` 在收到 Close 帧（如 `4009` 认证失败）后未关闭底层 `socket` 导致句柄泄漏及跨线程关闭阻塞的问题；将 `websocket-client` 超时、断连、非 WebSocket 端口握手和地址解析异常统一转换为清晰中文错误，并修复损坏 UTF-8 帧异常分类及握手认证字段校验。

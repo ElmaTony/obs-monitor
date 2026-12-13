@@ -56,6 +56,8 @@ class SingleInstance(QObject):
     def _receive(self):
         while self.server.hasPendingConnections():
             connection = self.server.nextPendingConnection()
+            if connection is None:
+                continue
             connection.disconnected.connect(connection.deleteLater)
             connection.readyRead.connect(connection.readAll)
             connection.readAll()

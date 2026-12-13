@@ -259,6 +259,42 @@ class ProtocolTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "认证握手数据无效"):
                     client.connect()
 
+    def test_default_socket_factory_bypasses_env_proxy(self):
+        sock = FakeSocket()
+        with patch.object(core.websocket, "create_connection", return_value=sock) as create_conn:
+            client = core.OBSWebSocketClient("127.0.0.1", 4455, "secret")
+            client.connect()
+        self.assertEqual(create_conn.call_args.kwargs["http_no_proxy"], ["*"])
+
+    def test_close_during_pending_connect_releases_socket_and_raises(self):
+        entered = threading.Event()
+        release = threading.Event()
+        created_socket = MagicMock()
+        def slow_factory(*args, **kwargs):
+            entered.set()
+            release.wait(2)
+            return created_socket
+        client = core.OBSWebSocketClient("127.0.0.1", 4455, "", socket_factory=slow_factory)
+        errors = []
+        def do_connect():
+            try:
+                client.connect()
+            except Exception as exc:
+                errors.append(exc)
+        worker = threading.Thread(target=do_connect)
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            client.close()
+            release.set()
+            worker.join(2)
+        finally:
+            release.set()
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], ConnectionError)
+        created_socket.close.assert_called_once()
+        self.assertIsNone(client.ws)
+
 
 class FakeOBS:
     def __init__(self):
@@ -989,6 +1025,37 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(self.controller._reconnect.is_set())
         self.assertTrue(self.controller._wake.is_set())
 
+    def test_intentional_reconnect_does_not_emit_disconnect_error_or_overwrite_message(self):
+        connecting = threading.Event()
+        release = threading.Event()
+        calls = 0
+        class BlockingClient:
+            def connect(self):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    connecting.set()
+                    release.wait(2)
+                    raise ConnectionError("OBS 连接已断开")
+                raise ConnectionError("connection refused")
+            def close(self):
+                release.set()
+        events = []
+        controller = core.OBSController(self.config, on_event=lambda k, v: events.append((k, v)), client_factory=lambda *a: BlockingClient(), interval=0.05)
+        controller.start()
+        try:
+            self.assertTrue(connecting.wait(1))
+            controller.reconnect()
+            deadline = time.monotonic() + 2
+            while calls < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            snap = controller.snapshot()
+            self.assertFalse(any(k == "error" and "OBS 连接已断开" in v for k, v in events))
+            self.assertNotIn("OBS 连接已断开", snap["message"])
+        finally:
+            release.set()
+            controller.stop()
+
 
 class SettingsTests(unittest.TestCase):
     def test_empty_appdata_falls_back_to_home_directory(self):
@@ -1299,6 +1366,41 @@ class SettingsTests(unittest.TestCase):
             store.return_value.read.return_value = ""
             settings.CONFIG_PATH.write_text(json.dumps({"threshold_gb": 2.34}), encoding="utf-8")
             self.assertEqual(settings.AppConfig.load().threshold_gb, 2.3)
+
+    def test_is_local_obs_host_and_validate_handle_mapped_ipv6_broadcast_and_bad_labels(self):
+        self.assertTrue(settings.is_local_obs_host("::ffff:127.0.0.1"))
+        self.assertTrue(settings.is_local_obs_host("[::ffff:127.0.0.1]"))
+        self.assertEqual(settings.validate_obs_host("localhost."), "localhost.")
+        for bad in ("::ffff:0.0.0.0", "::ffff:224.0.0.1", "255.255.255.255", "::ffff:255.255.255.255", ".bad", "bad..host", "host\x7f", "bad<host"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    settings.validate_obs_host(bad)
+
+    def test_lan_addresses_falls_back_to_getaddrinfo_when_hosts_only_has_link_local_or_benchmark(self):
+        from remote_server import lan_addresses
+        for unusable in ("169.254.1.2", "198.18.0.1"):
+            with self.subTest(unusable=unusable):
+                with patch("remote_server.socket.socket") as sock, \
+                     patch("remote_server.socket.gethostbyname_ex", return_value=("pc", [], [unusable])), \
+                     patch("remote_server.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("192.168.50.11", 0))]):
+                    sock.return_value.__enter__.side_effect = OSError()
+                    self.assertEqual(lan_addresses(), ["192.168.50.11"])
+
+    def test_title_bar_theme_force_and_clear_cache_handle_reused_hwnd(self):
+        import platform_support
+        calls = []
+        def fake_setter(hwnd, attr, data, size):
+            calls.append((hwnd, attr))
+            return 0
+        with patch.object(platform_support, "_dwm_setter", return_value=fake_setter), \
+             patch.object(platform_support, "_TITLE_BAR_CACHE", {}), \
+             patch.object(platform_support, "_UNSUPPORTED_DWM_ATTRS", set()):
+            platform_support.set_title_bar_theme(202, True, "#161514", "#f3efe8")
+            platform_support.set_title_bar_theme(202, True, "#161514", "#f3efe8", force=True)
+            self.assertEqual(len(calls), 6)
+            platform_support.clear_title_bar_cache(202)
+            platform_support.set_title_bar_theme(202, True, "#161514", "#f3efe8")
+            self.assertEqual(len(calls), 9)
 
 
 class DesktopTests(unittest.TestCase):
@@ -1946,6 +2048,82 @@ class DesktopTests(unittest.TestCase):
         factory.assert_called_once()
         fake_player.play.assert_called_once_with("start")
 
+    def test_initial_disconnected_limit_label_and_stale_progress_color(self):
+        self.app._tick()
+        self.assertEqual(self.app.limit_label.text(), "尚未收到 OBS 数据 · 等待连接 OBS")
+        self.assertIn(self.app.palette_values["disabled"], self.app.progress.styleSheet())
+        self.app.controller._observe({"outputActive": True, "outputBytes": 5 * 1024**3})
+        self.app._tick()
+        self.assertIn(self.app.palette_values["red"], self.app.progress.styleSheet())
+        self.app.controller._sampled_at = time.monotonic() - 10
+        self.app._tick()
+        self.assertEqual(self.app.limit_label.text(), "数据已过期，等待重新连接 OBS")
+        self.assertIn(self.app.palette_values["disabled"], self.app.progress.styleSheet())
+        self.assertNotIn(self.app.palette_values["red"], self.app.progress.styleSheet())
+
+    def test_settings_commits_typed_threshold_and_allows_remote_same_port(self):
+        from PySide6.QtWidgets import QDoubleSpinBox, QLineEdit, QMessageBox, QPushButton
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        host_edit = [e for e in dialog.findChildren(QLineEdit) if e.objectName() != "qt_spinbox_lineedit"][0]
+        threshold_spin = dialog.findChild(QDoubleSpinBox)
+        save_btn = next(b for b in dialog.findChildren(QPushButton) if b.text() == "保存并应用")
+        host_edit.setText("192.168.1.88")
+        self.app.settings_window.findChildren(QLineEdit)[1].setText("8765")
+        threshold_spin.lineEdit().setText("3.6 GB")
+        saved = []
+        with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+             patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_not_called()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].obs_host, "192.168.1.88")
+        self.assertEqual(saved[0].threshold_gb, 3.6)
+
+        self.app.open_settings()
+        dialog2 = self.app.settings_window
+        host_edit2 = [e for e in dialog2.findChildren(QLineEdit) if e.objectName() != "qt_spinbox_lineedit"][0]
+        save_btn2 = next(b for b in dialog2.findChildren(QPushButton) if b.text() == "保存并应用")
+        host_edit2.setText("127.0.0.1")
+        dialog2.findChildren(QLineEdit)[1].setText("8765")
+        with patch.object(self.app, "apply_settings") as apply_mock, \
+             patch.object(QMessageBox, "warning") as warn2:
+            save_btn2.click()
+        warn2.assert_called_once()
+        apply_mock.assert_not_called()
+
+    def test_reconnect_obs_ignores_click_while_controller_is_busy(self):
+        with self.app.controller._lock:
+            self.app.controller._state["busy"] = True
+        with patch.object(self.app.controller, "reconnect") as reconnect_mock:
+            self.app.reconnect_obs()
+        reconnect_mock.assert_not_called()
+
+    def test_reset_phone_pairing_clears_copied_link_feedback(self):
+        from PySide6.QtWidgets import QMessageBox
+        self._fake_phone_service()
+        self.app._known_addresses = ["192.0.2.10"]
+        self.app._sync_remote_ui(discover=False)
+        self.app.copy_link()
+        self.assertEqual(self.app.copy_button.text(), "已复制")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            self.app.reset_phone_pairing()
+        self.assertEqual(self.app.copy_button.text(), "复制链接")
+        self.assertFalse(self.app._copy_link_timer.isActive())
+
+    def test_activity_delegate_wraps_long_unbroken_token_in_multiline_mode(self):
+        from desktop_ui import ActivityDelegate
+        from PySide6.QtWidgets import QStyleOptionViewItem
+        delegate = ActivityDelegate(self.app, multiline=True)
+        item = self.app._make_activity_item("12:00:00", "info", "A" * 160)
+        self.app.activity_list.addItem(item)
+        index = self.app.activity_list.model().index(0, 0)
+        option = QStyleOptionViewItem()
+        option.rect = self.app.activity_list.rect().adjusted(0, 0, -100, 0)
+        option.rect.setWidth(300)
+        hint = delegate.sizeHint(option, index)
+        self.assertGreater(hint.height(), 40)
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):
@@ -2025,6 +2203,22 @@ class AudioTests(unittest.TestCase):
             valid_tone.assert_not_called()
             with patch.object(Path, "unlink", side_effect=OSError("locked")):
                 AudioPlayer._write_tone(Path(temporary) / "start.wav", AudioPlayer.SOUND_RECIPES["start"])
+
+    def test_valid_tone_rejects_zero_audio_parameters(self):
+        from platform_support import AudioPlayer
+        fake_wave = MagicMock()
+        fake_wave.getnframes.return_value = 100
+        fake_wave.getnchannels.return_value = 0
+        fake_wave.getsampwidth.return_value = 2
+        fake_wave.getframerate.return_value = 44100
+        cm = MagicMock()
+        cm.__enter__.return_value = fake_wave
+        with patch("platform_support.wave.open", return_value=cm):
+            self.assertFalse(AudioPlayer._valid_tone(Path("dummy.wav")))
+        fake_wave.getnchannels.return_value = 1
+        fake_wave.getframerate.return_value = 0
+        with patch("platform_support.wave.open", return_value=cm):
+            self.assertFalse(AudioPlayer._valid_tone(Path("dummy.wav")))
 
 
 class RemoteTests(unittest.TestCase):
@@ -2314,6 +2508,48 @@ class RemoteTests(unittest.TestCase):
             ).encode("ascii")
             client.sendall(payload)
             self.assertIn(b"400", client.recv(4096).split(b"\r\n")[0])
+        self.assertEqual(self.fake.requests, [])
+
+    def test_remote_server_stop_does_not_hang_on_idle_client_connection(self):
+        import socket
+        with socket.create_connection(("127.0.0.1", self.server.port), timeout=2) as idle:
+            idle.sendall(b"GET /api/status HTTP/1.1\r\n")
+            started = time.monotonic()
+            self.server.stop()
+            elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 2.0)
+
+    def test_remote_url_brackets_ipv6_and_204_omits_content_length(self):
+        import http.client
+        self.assertIn("http://[::1]:", self.server.url("::1"))
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=2)
+        try:
+            conn.request("GET", "/favicon.ico")
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 204)
+            self.assertIsNone(resp.getheader("Content-Length"))
+        finally:
+            conn.close()
+
+    def test_remote_post_rejects_duplicate_or_non_digit_content_length(self):
+        import socket
+        body = b'{"action":"start"}'
+        cases = (
+            f"Content-Length: {len(body)}\r\nContent-Length: {len(body)}\r\n",
+            f"Content-Length: +{len(body)}\r\n",
+            "Content-Length: 1_8\r\n",
+        )
+        for length_headers in cases:
+            with self.subTest(length_headers=length_headers):
+                with socket.create_connection(("127.0.0.1", self.server.port), timeout=2) as client:
+                    payload = (
+                        f"POST /api/control HTTP/1.1\r\nHost: localhost\r\n"
+                        f"X-OBS-Token: {self.server.token}\r\nContent-Type: application/json\r\n"
+                        + length_headers + "\r\n"
+                    ).encode("ascii") + body
+                    client.sendall(payload)
+                    self.assertIn(b"400", client.recv(4096).split(b"\r\n")[0])
         self.assertEqual(self.fake.requests, [])
 
 

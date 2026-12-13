@@ -301,6 +301,58 @@ class PersistentBrowserPairingTests(unittest.TestCase):
                 self.assertTrue(payload["ok"])
                 self.assertNotIn("last_file", payload["state"])
 
+    def test_pairing_reset_while_queued_cancels_pending_control_future(self):
+        from concurrent.futures import Future
+        pending = Future()
+        started = threading.Event()
+        def slow_submit(action):
+            started.set()
+            return pending
+        with patch.object(self.controller, "submit", side_effect=slow_submit):
+            def reset_soon():
+                if started.wait(2):
+                    self.server.reset_pairing()
+            worker = threading.Thread(target=reset_soon)
+            worker.start()
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.request("/api/control", token=True, data={"action": "pause"})
+                self.assertEqual(error.exception.code, 401)
+                self.assertTrue(pending.cancelled())
+            finally:
+                worker.join(2)
+
+    def test_stopping_remote_while_queued_cancels_pending_control_future(self):
+        from concurrent.futures import Future
+        pending = Future()
+        started = threading.Event()
+        def slow_submit(action):
+            started.set()
+            return pending
+        with patch.object(self.controller, "submit", side_effect=slow_submit):
+            def stop_soon():
+                if started.wait(2):
+                    self.server.stop()
+            worker = threading.Thread(target=stop_soon)
+            worker.start()
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.request("/api/control", token=True, data={"action": "pause"})
+                self.assertEqual(error.exception.code, 503)
+                self.assertTrue(pending.cancelled())
+            finally:
+                worker.join(2)
+
+    def test_cancelled_control_future_returns_clean_409_message(self):
+        from concurrent.futures import Future
+        cancelled = Future()
+        cancelled.cancel()
+        with patch.object(self.controller, "submit", return_value=cancelled):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request("/api/control", token=True, data={"action": "start"})
+            self.assertEqual(error.exception.code, 409)
+            self.assertEqual(json.loads(error.exception.read().decode())["message"], "操作已取消，请稍后重试")
+
 
 class SingleInstanceTests(unittest.TestCase):
     def test_second_instance_activates_existing_window_and_closing_releases_name(self):
@@ -336,6 +388,21 @@ class SingleInstanceTests(unittest.TestCase):
                 self.assertTrue(guard.claim())
             remove_server.assert_called_once_with(name)
             self.assertEqual(listen.call_count, 2)
+        finally:
+            guard.close()
+
+    def test_receive_ignores_none_pending_connection(self):
+        from PySide6.QtWidgets import QApplication
+        from instance_guard import SingleInstance
+        QApplication.instance() or QApplication([])
+        guard = SingleInstance("obs-monitor-none-" + uuid.uuid4().hex)
+        activated = []
+        guard.activate.connect(lambda: activated.append(True))
+        try:
+            with patch.object(guard.server, "hasPendingConnections", side_effect=[True, False]), \
+                 patch.object(guard.server, "nextPendingConnection", return_value=None):
+                guard._receive()
+            self.assertEqual(activated, [])
         finally:
             guard.close()
 

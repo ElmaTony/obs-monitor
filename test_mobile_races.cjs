@@ -363,6 +363,30 @@ async function soundToggleDisablesForgetAndRollsBackWhenConnectionDrops() {
   assert.equal(h.ids.forget.disabled,true);
 }
 
+async function staleOrDisconnectedExceedingThresholdUsesMutedProgressBarAndInitialHint() {
+  const h=harness();
+  await h.respond(h.pending('/api/status'),state(1,false,{connected:false,stale:true,active:false,bytes:0,data_age_ms:null,size_text:'—',size_exact_text:'尚未收到 OBS 数据',allowed:{start:false,pause:false,resume:false,stop:false}}));
+  assert.equal(h.ids.sizeHint.textContent,'等待连接 OBS');
+  assert.equal(h.ids.fill.style.background,'var(--muted)');
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'),state(2,false,{connected:true,stale:true,data_age_ms:5000,bytes:10*1073741824,threshold_bytes:1073741824}));
+  assert.equal(h.ids.fill.style.background,'var(--muted)');
+  assert.equal(h.ids.sizeHint.textContent,'数据已过期，等待重新连接 OBS');
+}
+
+async function nonObjectJsonResponseDoesNotThrowTypeError() {
+  const h=harness();await h.initial();
+  const click1=h.button('pause').listeners.click();
+  const okNull=h.pending('/api/control');okNull.done=true;
+  okNull.resolve({ok:true,status:200,json:async()=>null});await click1;
+  assert.equal(h.ids.toast.textContent,'电脑返回的数据格式无效');
+  const click2=h.button('pause').listeners.click();
+  const errNull=h.pending('/api/control');errNull.done=true;
+  errNull.resolve({ok:false,status:500,json:async()=>null});await click2;
+  assert.equal(h.ids.toast.textContent,'操作失败');
+  assert.deepEqual(h.errors,[]);
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -377,7 +401,8 @@ if (require.main === module) (async()=>{
     getRequestsOmitContentTypeAndPostIncludesJson,clientValidationErrorPreservesMessageInToast,
     offlineBeforeFirstSampleDoesNotClaimPreviousData,pollFailureDuringPendingControlKeepsStateAndControlsPending,
     disabledAlertClearsAlertedHintAndPrefersThresholdGb,manualRetryShowsPendingStateAndRecovers,
-    soundToggleDisablesForgetAndRollsBackWhenConnectionDrops]) {
+    soundToggleDisablesForgetAndRollsBackWhenConnectionDrops,
+    staleOrDisconnectedExceedingThresholdUsesMutedProgressBarAndInitialHint,nonObjectJsonResponseDoesNotThrowTypeError]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

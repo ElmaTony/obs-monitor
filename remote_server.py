@@ -7,7 +7,7 @@ import socket
 import sys
 import threading
 import time
-from concurrent.futures import TimeoutError as FutureTimeout
+from concurrent.futures import CancelledError, TimeoutError as FutureTimeout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,6 +25,7 @@ class RemoteStoppedError(RuntimeError):
 
 class _RemoteHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = sys.platform != "win32"
+    block_on_close = False
 
     def __init__(self, server_address, RequestHandlerClass):
         self._concurrency_slots = threading.BoundedSemaphore(32)
@@ -84,11 +85,24 @@ def _public_state(state):
     return {key: value for key, value in state.items() if key != "last_file"}
 
 
+# VPN benchmark addresses (198.18/15) are not reachable from a phone's Wi-Fi.
+_BENCHMARK_NETWORK = ipaddress.ip_network("198.18.0.0/15")
+
+
+def _parse_usable_lan_ipv4(ip):
+    try:
+        parsed = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return None
+    if (parsed.is_loopback or parsed.is_link_local or parsed.is_unspecified
+            or parsed.is_multicast or parsed.is_reserved or parsed in _BENCHMARK_NETWORK):
+        return None
+    return parsed
+
+
 def lan_addresses():
     addresses = []
     preferred = None
-    # VPN benchmark addresses (198.18/15) are not reachable from a phone's Wi-Fi.
-    benchmark = ipaddress.ip_network("198.18.0.0/15")
     cgnat = ipaddress.ip_network("100.64.0.0/10")
     rfc1918_172 = ipaddress.ip_network("172.16.0.0/12")
     for target in ("192.0.2.1", "192.168.1.1", "10.0.0.1", "172.16.0.1"):
@@ -96,11 +110,10 @@ def lan_addresses():
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
                 probe.connect((target, 80))
                 candidate = probe.getsockname()[0]
-                parsed = ipaddress.IPv4Address(candidate)
+                parsed = _parse_usable_lan_ipv4(candidate)
         except (OSError, ValueError):
             continue
-        if (parsed.is_loopback or parsed.is_link_local or parsed.is_unspecified
-                or parsed.is_multicast or parsed.is_reserved or parsed in benchmark):
+        if parsed is None:
             continue
         addresses.append(candidate)
         if parsed.is_private and parsed not in cgnat:
@@ -110,7 +123,7 @@ def lan_addresses():
         addresses.extend(socket.gethostbyname_ex(socket.gethostname())[2])
     except OSError:
         pass
-    if not any(ip and not ip.startswith("127.") and ip != "0.0.0.0" for ip in addresses):
+    if not any(_parse_usable_lan_ipv4(ip) is not None for ip in addresses):
         try:
             infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
             addresses.extend(info[4][0] for info in infos if info[4])
@@ -118,12 +131,8 @@ def lan_addresses():
             pass
     valid = []
     for ip in dict.fromkeys(addresses):
-        try:
-            parsed = ipaddress.IPv4Address(ip)
-        except ValueError:
-            continue
-        if (parsed.is_loopback or parsed.is_link_local or parsed.is_unspecified
-                or parsed.is_multicast or parsed.is_reserved or parsed in benchmark):
+        parsed = _parse_usable_lan_ipv4(ip)
+        if parsed is None:
             continue
         valid.append((ip, parsed))
 
@@ -160,7 +169,8 @@ class RemoteServer:
 
     def url(self, address=None):
         address = address or next(iter(lan_addresses()), "127.0.0.1")
-        return f"http://{address}:{self.port}/#token={self.token}"
+        host = f"[{address}]" if ":" in address and not address.startswith("[") else address
+        return f"http://{host}:{self.port}/#token={self.token}"
 
     def start(self):
         if self.server:
@@ -183,7 +193,8 @@ class RemoteServer:
                 try:
                     self.send_response(status)
                     self.send_header("Content-Type", content_type)
-                    self.send_header("Content-Length", str(len(data)))
+                    if status != 204:
+                        self.send_header("Content-Length", str(len(data)))
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self.send_header("Referrer-Policy", "no-referrer")
@@ -196,7 +207,7 @@ class RemoteServer:
                           and hmac.compare_digest(self._pairing_token, owner.token)):
                         self.send_header("Set-Cookie", f"{PAIRING_COOKIE}={self._pairing_token}; Path=/; Max-Age={PAIRING_MAX_AGE}; HttpOnly; SameSite=Strict")
                     self.end_headers()
-                    if not head_only:
+                    if not head_only and status != 204:
                         self.wfile.write(data)
                 except OSError:
                     pass  # A phone may cancel a superseded poll or leave the page.
@@ -272,7 +283,13 @@ class RemoteServer:
                     self.send_payload(400, {"ok": False, "message": "请求格式无效"})
                     return
                 try:
-                    length = int(self.headers.get("Content-Length", "0"))
+                    raw_lengths = self.headers.get_all("Content-Length") or ()
+                    if len(raw_lengths) != 1:
+                        raise ValueError("请求长度无效")
+                    raw_length = raw_lengths[0].strip()
+                    if not (raw_length.isascii() and raw_length.isdigit()):
+                        raise ValueError("请求长度无效")
+                    length = int(raw_length)
                     if not 0 < length <= 4096:
                         raise ValueError("请求长度无效")
                     read_deadline = time.monotonic() + 10.0
@@ -321,8 +338,10 @@ class RemoteServer:
                     def send_control_result(done_future):
                         try:
                             payload = done_future.result(timeout=0)
+                        except CancelledError:
+                            self.send_payload(409, {"ok": False, "message": "操作已取消，请稍后重试"})
                         except Exception as real_exc:
-                            self.send_payload(409, {"ok": False, "message": str(real_exc) or "操作超时"})
+                            self.send_payload(409, {"ok": False, "message": str(real_exc) or "操作失败"})
                         else:
                             if isinstance(payload, dict) and "state" in payload:
                                 payload = {**payload, "state": _public_state(payload["state"])}
@@ -338,9 +357,11 @@ class RemoteServer:
                                 send_control_result(future)
                                 break
                             if not owner._accepting.is_set():
+                                future.cancel()
                                 self.send_payload(503, {"ok": False, "message": "手机遥控已关闭，请在电脑端确认操作状态"})
                                 break
                             if not hmac.compare_digest(self._pairing_token, owner.token):
+                                future.cancel()
                                 self.send_payload(401, {"ok": False, "message": "配对已重置，请使用电脑中的新链接重新连接"})
                                 break
                             # The controller refreshes the frame rate after dispatch.
@@ -354,8 +375,11 @@ class RemoteServer:
                             message = "操作已取消，请稍后重试" if cancelled else "操作结果尚未确认，请查看 OBS 当前状态后再操作"
                             self.send_payload(504, {"ok": False, "message": message})
                             break
+                        except CancelledError:
+                            self.send_payload(409, {"ok": False, "message": "操作已取消，请稍后重试"})
+                            break
                         except Exception as exc:
-                            self.send_payload(409, {"ok": False, "message": str(exc)})
+                            self.send_payload(409, {"ok": False, "message": str(exc) or "操作失败"})
                             break
                         else:
                             if isinstance(result, dict) and "state" in result:

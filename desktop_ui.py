@@ -22,9 +22,9 @@ from PySide6.QtWidgets import (
 from instance_guard import SingleInstance
 from obs_controller import LABELS, OBSController, OBSRequestError, format_size
 from pairing import PairingIdentity
-from platform_support import AudioPlayer, animations_enabled, set_title_bar_theme
+from platform_support import AudioPlayer, animations_enabled, clear_title_bar_cache, set_title_bar_theme
 from remote_server import RemoteServer, lan_addresses
-from settings import AppConfig, validate_obs_host
+from settings import AppConfig, is_local_obs_host, validate_obs_host
 from version import VERSION
 
 WINDOW_WIDTH = 840
@@ -358,7 +358,7 @@ class ActivityDelegate(QStyledItemDelegate):
         metrics = QFontMetrics(self._body_font, device) if device is not None else self._body_metrics
         bounds = metrics.boundingRect(
             QRect(0, 0, text_width, 2000),
-            Qt.TextFlag.TextWordWrap,
+            Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere,
             index.data(self.ROLE_MESSAGE) or "",
         )
         return QSize(view_width, max(32, bounds.height() + 16))
@@ -401,7 +401,7 @@ class ActivityDelegate(QStyledItemDelegate):
         painter.setPen(QColor(text_color))
         msg_rect = QRect(row_rect.left() + 82, row_rect.top() + (5 if self.multiline else 0), max(20, row_rect.width() - 90), row_rect.height() - (10 if self.multiline else 0))
         if self.multiline:
-            painter.drawText(msg_rect, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, message)
+            painter.drawText(msg_rect, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere, message)
         else:
             metrics = QFontMetrics(self._body_font, painter.device()) if painter.device() is not None else self._body_metrics
             elided = metrics.elidedText(message, Qt.TextElideMode.ElideRight, msg_rect.width())
@@ -474,6 +474,7 @@ class MonitorApp(QMainWindow):
         self._activity_dialog_count = None
         self._activity_dialog_empty = None
         self._activity_dialog_copy = None
+        self._activity_dialog_copy_timer = None
         self._activity_dialog_clear = None
         self.activity_entries = []
         self._known_addresses = []
@@ -994,8 +995,11 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
     def _theme_frame(self, progress, before, after):
         for overlay in self._theme_overlays:
-            overlay.opacity = 1.0 - progress
-            overlay.update()
+            try:
+                overlay.opacity = 1.0 - progress
+                overlay.update()
+            except RuntimeError:
+                pass
         colors = {}
         for key in ("bg", "text"):
             old, new = QColor(before[key]), QColor(after[key])
@@ -1008,13 +1012,25 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self._theme_animation.deleteLater()
             self._theme_animation = None
         for overlay in self._theme_overlays:
-            overlay.hide()
-            overlay.deleteLater()
+            try:
+                overlay.hide()
+                overlay.deleteLater()
+            except RuntimeError:
+                pass
         self._theme_overlays = []
         if settle and hasattr(self, "palette_values"):
             self._sync_title_bars()
 
-    def _sync_title_bars(self, colors=None):
+    @staticmethod
+    def _clear_window_title_cache(widget):
+        if QApplication.platformName() == "windows" and widget is not None:
+            try:
+                if widget.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+                    clear_title_bar_cache(int(widget.winId()))
+            except RuntimeError:
+                pass
+
+    def _sync_title_bars(self, colors=None, force=False):
         if self.closed:
             return
         self._title_colors = colors or self.palette_values
@@ -1026,6 +1042,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                         self.config.theme == "dark",
                         self._title_colors["bg"],
                         self._title_colors["text"],
+                        force=force,
                     )
 
     def eventFilter(self, watched, event):
@@ -1034,12 +1051,14 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 p = self.palette_values
                 self.brand_mark.setPixmap(icon("logo", p["on_primary"], 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
             self._refresh_qr()
-        elif event.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate) and isinstance(watched, (QMainWindow, QDialog)):
-            if watched is self or self.isAncestorOf(watched):
+        elif isinstance(watched, (QMainWindow, QDialog)) and (watched is self or self.isAncestorOf(watched)):
+            if event.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate):
                 # Qt can refresh the native caption after show/activation.
                 # Reapply custom colors after that refresh, including mid-fade.
-                self._sync_title_bars(self._title_colors)
-                QTimer.singleShot(0, self, lambda: self._sync_title_bars(self._title_colors))
+                self._sync_title_bars(self._title_colors, force=True)
+                QTimer.singleShot(0, self, lambda: self._sync_title_bars(self._title_colors, force=True))
+            elif event.type() == QEvent.Type.Close:
+                self._clear_window_title_cache(watched)
         return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):
@@ -1096,6 +1115,10 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         self.activity_list.clear()
         if self._activity_dialog_list is not None:
             self._activity_dialog_list.clear()
+        if self._activity_dialog_copy_timer is not None:
+            self._activity_dialog_copy_timer.stop()
+        if self._activity_dialog_copy is not None and self._activity_dialog_copy.text() != "复制全部":
+            self._activity_dialog_copy.setText("复制全部")
         self._sync_activity_chrome()
 
     def open_activity_log(self):
@@ -1116,12 +1139,14 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
         def closed():
             self._finish_theme_transition()
+            self._clear_window_title_cache(dialog)
             if self.activity_window is dialog:
                 self.activity_window = None
                 self._activity_dialog_list = None
                 self._activity_dialog_count = None
                 self._activity_dialog_empty = None
                 self._activity_dialog_copy = None
+                self._activity_dialog_copy_timer = None
                 self._activity_dialog_clear = None
 
         dialog.finished.connect(closed)
@@ -1144,7 +1169,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         copy_all.setFixedHeight(30)
         copy_all.setAutoDefault(False)
         copy_all.setDefault(False)
-        copy_timer = QTimer(copy_all)
+        copy_timer = self._activity_dialog_copy_timer = QTimer(copy_all)
         copy_timer.setSingleShot(True)
         copy_timer.timeout.connect(lambda: copy_all.setText("复制全部"))
 
@@ -1250,7 +1275,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         ratio = min(1000, int(state["bytes"] / max(1, state["threshold_bytes"]) * 1000)) if state["alert_enabled"] else 0
         if self.progress.value() != ratio:
             self.progress.setValue(ratio)
-        chunk_color = p["red"] if state["alert_enabled"] and ratio >= 1000 else (p[mode] if mode else p["disabled"])
+        chunk_color = p["disabled"] if not live else (p["red"] if state["alert_enabled"] and ratio >= 1000 else (p[mode] if mode else p["disabled"]))
         self._set_cached_style(
             "progress",
             self.progress,
@@ -1259,7 +1284,8 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         )
         self._set_label_text(
             self.limit_label,
-            "数据已过期，等待重新连接 OBS" if state["stale"]
+            ("尚未收到 OBS 数据 · 等待连接 OBS" if state["data_age_ms"] is None else "数据已过期，等待重新连接 OBS")
+            if state["stale"]
             else "本次录制已触发大小提醒" if (state["alert_enabled"] and state["alerted"])
             else "OBS 累计输出量 · 不依赖目录显示大小",
         )
@@ -1306,7 +1332,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self._log("提示音播放失败：" + str(exc), level="red")
 
     def reconnect_obs(self):
-        if self.closed or self._busy:
+        if self.closed or self._busy or self.controller.snapshot()["busy"]:
             return
         self.controller.reconnect()
         self._log("正在手动重新连接 OBS…", level="info")
@@ -1323,21 +1349,24 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         try:
             self.controller.set_sound_enabled(enabled)
         except OSError as exc:
+            state = self.controller.snapshot()
             self.sound_switch.blockSignals(True)
-            self.sound_switch.setChecked(self.config.sound_enabled)
+            self.sound_switch.setChecked(state["sound_enabled"])
             self.sound_switch.blockSignals(False)
             self._log("提示音保存失败：" + str(exc), level="red")
-        self.sound_muted_label.setVisible(not self.config.sound_enabled)
+        state = self.controller.snapshot()
+        self.sound_muted_label.setVisible(not state["sound_enabled"])
         for item in self.sound_vars.values():
-            item.set_dimmed(not self.config.sound_enabled)
+            item.set_dimmed(not state["sound_enabled"])
 
     def _save_sound_actions(self):
         try:
             self.controller.set_sound_actions({name: b.isChecked() for name, b in self.sound_vars.items()})
         except OSError as exc:
+            state = self.controller.snapshot()
             for name, item in self.sound_vars.items():
                 item.blockSignals(True)
-                item.setChecked(self.config.sound_actions[name])
+                item.setChecked(state["sound_actions"][name])
                 item.blockSignals(False)
             self._log("提示音保存失败：" + str(exc), level="red")
 
@@ -1426,7 +1455,10 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self._qr_cache = (None, None)
             self.qr_label.setPixmap(QPixmap())
             self.qr_label.setText(error)
-        self.copy_button.setEnabled(self.remote is not None and bool(self._known_addresses))
+        can_copy = self.remote is not None and bool(self._known_addresses)
+        if not can_copy:
+            self._reset_copy_link_feedback()
+        self.copy_button.setEnabled(can_copy)
         self._update_copy_icon()
         self.open_button.setEnabled(self.remote is not None)
         if discover:
@@ -1503,6 +1535,11 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         self._qr_cache = (cache_key, pixmap)
         self.qr_label.setPixmap(pixmap)
 
+    def _reset_copy_link_feedback(self):
+        self._copy_link_timer.stop()
+        if self.copy_button.text() != "复制链接":
+            self.copy_button.setText("复制链接")
+
     def copy_link(self):
         if self.remote and self.address_combo.currentData():
             QApplication.clipboard().setText(self.remote.url(self.address_combo.currentData()))
@@ -1537,6 +1574,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             return
         if self.remote:
             self._refresh_qr()
+        self._reset_copy_link_feedback()
         self._log("手机配对已重置，旧链接失效；请使用新链接或二维码连接。", level="amber")
 
     def open_settings(self):
@@ -1561,6 +1599,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
         def closed():
             self._finish_theme_transition()
+            self._clear_window_title_cache(dialog)
             if self.settings_window is dialog:
                 self.settings_window = None
 
@@ -1660,16 +1699,19 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
         def apply():
             try:
+                port.interpretText()
+                remote_port.interpretText()
+                threshold.interpretText()
                 address = _validate_obs_host(host.text())
-                if port.value() == remote_port.value() and remote_enabled.isChecked():
-                    raise ValueError("手机端口不能与 OBS WebSocket 端口相同")
+                if port.value() == remote_port.value() and remote_enabled.isChecked() and is_local_obs_host(address):
+                    raise ValueError("手机端口不能与本机 OBS WebSocket 端口相同")
                 candidate = AppConfig(
                     obs_host=address,
                     obs_port=port.value(),
                     obs_password=password.text(),
                     remote_port=remote_port.value(),
                     remote_enabled=remote_enabled.isChecked(),
-                    threshold_gb=threshold.value(),
+                    threshold_gb=round(threshold.value(), 1),
                     alert_enabled=alert_enabled.isChecked(),
                     sound_enabled=self.config.sound_enabled,
                     sound_actions=self.config.sound_actions.copy(),
@@ -1730,7 +1772,9 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self.network_timer.stop()
             self._copy_link_timer.stop()
             for dialog in self.findChildren(QDialog):
+                self._clear_window_title_cache(dialog)
                 dialog.close()
+            self._clear_window_title_cache(self)
             if self.remote:
                 self.remote.stop()
             self.controller.stop()

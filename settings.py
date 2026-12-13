@@ -17,6 +17,12 @@ LOCAL_OBS_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 _save_lock = threading.Lock()
 
 
+def _unwrap_ip(parsed):
+    if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
+        return parsed.ipv4_mapped
+    return parsed
+
+
 def is_local_obs_host(host: str) -> bool:
     candidate = host.strip()
     if candidate.startswith("[") and candidate.endswith("]"):
@@ -24,14 +30,14 @@ def is_local_obs_host(host: str) -> bool:
     if candidate.casefold().rstrip(".") == "localhost":
         return True
     try:
-        return ipaddress.ip_address(candidate).is_loopback
+        return _unwrap_ip(ipaddress.ip_address(candidate)).is_loopback
     except ValueError:
         return False
 
 
 def validate_obs_host(raw_host):
     address = raw_host.strip() or "127.0.0.1"
-    if any(ord(c) < 32 or c.isspace() or c in "/?#@\\%" for c in address):
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in "/?#@\\%\"'<>*|" for c in address):
         raise ValueError("OBS 地址请只填写 IP 或主机名")
     if not address.strip("."):
         raise ValueError("OBS 地址请只填写 IP 或主机名")
@@ -49,10 +55,15 @@ def validate_obs_host(raw_host):
         except ValueError:
             parsed = None
     if parsed is not None:
-        if parsed.is_unspecified:
+        unwrapped = _unwrap_ip(parsed)
+        if unwrapped.is_unspecified:
             raise ValueError("0.0.0.0 / :: 是监听地址，连接本机 OBS 请填写 127.0.0.1")
-        if parsed.is_multicast:
+        if unwrapped.is_multicast:
             raise ValueError("OBS 地址不能使用组播地址，请填写单播 IP 或主机名")
+        if unwrapped == ipaddress.IPv4Address("255.255.255.255"):
+            raise ValueError("OBS 地址不能使用广播地址，请填写单播 IP 或主机名")
+    elif address.startswith(".") or ".." in address:
+        raise ValueError("OBS 地址请只填写 IP 或主机名")
     return address
 
 

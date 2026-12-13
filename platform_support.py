@@ -27,7 +27,7 @@ def _dwm_setter():
     return setter
 
 
-def set_title_bar_theme(handle, dark, background, foreground):
+def set_title_bar_theme(handle, dark, background, foreground, force=False):
     """Keep the native caption; older Windows versions ignore unsupported colors."""
     try:
         setter = _dwm_setter()
@@ -37,7 +37,7 @@ def set_title_bar_theme(handle, dark, background, foreground):
             values.append((attribute, (rgb & 255) << 16 | rgb & 0xff00 | rgb >> 16))
         if len(_TITLE_BAR_CACHE) > 32:
             _TITLE_BAR_CACHE.clear()
-        cached = _TITLE_BAR_CACHE.get(handle)
+        cached = None if force else _TITLE_BAR_CACHE.get(handle)
         for attribute, value in values:
             if attribute in _UNSUPPORTED_DWM_ATTRS or (cached is not None and cached.get(attribute) == value):
                 continue
@@ -50,6 +50,10 @@ def set_title_bar_theme(handle, dark, background, foreground):
                     _UNSUPPORTED_DWM_ATTRS.add(attribute)
     except (AttributeError, OSError):
         pass
+
+
+def clear_title_bar_cache(handle):
+    _TITLE_BAR_CACHE.pop(handle, None)
 
 
 def animations_enabled():
@@ -253,10 +257,13 @@ class AudioPlayer:
         try:
             with wave.open(str(path), "rb") as tone:
                 frames = tone.getnframes()
-                if frames <= 0:
+                channels = tone.getnchannels()
+                sampwidth = tone.getsampwidth()
+                framerate = tone.getframerate()
+                if frames <= 0 or channels <= 0 or sampwidth <= 0 or framerate <= 0:
                     return False
                 tone.setpos(frames - 1)
-                return len(tone.readframes(1)) == tone.getnchannels() * tone.getsampwidth()
+                return len(tone.readframes(1)) == channels * sampwidth
         except (OSError, EOFError, wave.Error):
             return False
 

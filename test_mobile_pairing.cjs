@@ -316,6 +316,18 @@ async function schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken() {
   assert.ok(h.ids.notice.textContent.includes('不同'));
 }
 
+async function pairingRequiredUpdatesHintAndCommandState() {
+  const h = harness(false, {hash:'#token='+savedToken});
+  await h.initial();
+  const forget = h.ids.forget.listeners.click();
+  await h.respond(h.pending('/api/unpair'), {ok:true});
+  await forget;
+  assert.equal(h.ids.pairing.hidden, false);
+  assert.equal(h.ids.retry.hidden, true);
+  assert.equal(h.ids.sizeHint.textContent, '请先配对电脑');
+  assert.equal(h.ids.commandState.textContent, '尚未配对');
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -331,7 +343,8 @@ async function schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken() {
     forgetReceivingUnauthorizedTransitionsDirectlyToPairing,malformedPairingLinkShowsLocalizedError,
     enterKeyInPairingInputSubmitsLink,unauthorizedControlTransitionsToPairingWithoutDuplicateToast,
     schemelessForeignHostPortIsRejectedWithoutSendingToken,failedPairingConnectDoesNotShowDuplicateRetryButton,
-    restrictedWebviewHistoryFailureDoesNotBreakPairing,schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken];
+    restrictedWebviewHistoryFailureDoesNotBreakPairing,schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken,
+    pairingRequiredUpdatesHintAndCommandState];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
