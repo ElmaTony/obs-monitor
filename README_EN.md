@@ -17,7 +17,7 @@
   </p>
 
   <p>
-    <a href="#download"><strong>Download v2.3.5</strong></a> ·
+    <a href="#download"><strong>Download v2.3.6</strong></a> ·
     <a href="#interface-preview">Preview</a> ·
     <a href="#quick-start">Quick Start</a> ·
     <a href="#how-it-works-and-security">How It Works</a> ·
@@ -95,18 +95,18 @@
 
 ## Download
 
-Current stable release: **v2.3.5** (all packages bundle the full runtime; no Python installation required).
+Current stable release: **v2.3.6** (all packages bundle the full runtime; no Python installation required).
 
 | Platform | Installer (Recommended) | Portable (ZIP) | Single-File EXE |
 | --- | --- | --- | --- |
-| **Windows x64** (Intel / AMD) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/obs-monitor-2.3.5-windows-x64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/obs-monitor-2.3.5-windows-x64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/obs-monitor-2.3.5-windows-x64.exe) |
-| **Windows ARM64** (ARM PCs) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/obs-monitor-2.3.5-windows-arm64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/obs-monitor-2.3.5-windows-arm64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/obs-monitor-2.3.5-windows-arm64.exe) |
+| **Windows x64** (Intel / AMD) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/obs-monitor-2.3.6-windows-x64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/obs-monitor-2.3.6-windows-x64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/obs-monitor-2.3.6-windows-x64.exe) |
+| **Windows ARM64** (ARM PCs) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/obs-monitor-2.3.6-windows-arm64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/obs-monitor-2.3.6-windows-arm64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/obs-monitor-2.3.6-windows-arm64.exe) |
 
 - **Installer**: Creates Start Menu shortcuts and registers a standard uninstaller.
 - **Portable**: Extract anywhere and run immediately—great for USB drives or zero-install setups.
 - **Single-File EXE**: Standalone executable ready to launch without extraction.
 
-[Complete Release Source](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/obs-monitor-2.3.5-source.zip) · [SHA-256 Checksums](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/SHA256SUMS.txt) · [All Releases](https://github.com/ElmaTony/obs-monitor/releases)
+[Complete Release Source](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/obs-monitor-2.3.6-source.zip) · [SHA-256 Checksums](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/SHA256SUMS.txt) · [All Releases](https://github.com/ElmaTony/obs-monitor/releases)
 
 > **Requirements**: Windows 10 / 11 x64 or Windows 11 ARM64, and OBS Studio with **WebSocket v5** support (built into OBS 28+).
 
@@ -114,10 +114,10 @@ Current stable release: **v2.3.5** (all packages bundle the full runtime; no Pyt
 <summary>Verify SHA-256 checksums in PowerShell</summary>
 
 ```powershell
-Get-FileHash .\obs-monitor-2.3.5-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\obs-monitor-2.3.6-windows-x64-setup.exe -Algorithm SHA256
 ```
 
-Compare the output hash against the corresponding line in [SHA256SUMS.txt](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.5/SHA256SUMS.txt).
+Compare the output hash against the corresponding line in [SHA256SUMS.txt](https://github.com/ElmaTony/obs-monitor/releases/download/v2.3.6/SHA256SUMS.txt).
 
 </details>
 
@@ -243,7 +243,7 @@ node test_mobile_pairing.cjs
 - **Real-Hardware Baseline**: Verified on 2026-11-16 on Windows x64 with OBS Studio 33.0.1 (1080p60 / NVENC H.264 / MKV) and Android Chrome across all four controls, raw output byte parity, cookie-based reconnection, pairing persistence across restarts, and 1-frame-per-6-seconds stop drain.
 
 ### Build Release Packages
-The complete release source archive (`obs-monitor-2.3.5-source.zip`) includes `BUILDING.md` and packaging scripts to build native x64 and ARM64 installers, portable archives, and single-file executables on Windows.
+The complete release source archive (`obs-monitor-2.3.6-source.zip`) includes `BUILDING.md` and packaging scripts to build native x64 and ARM64 installers, portable archives, and single-file executables on Windows.
 
 See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for version history, contribution guidelines, and security reporting.
 
