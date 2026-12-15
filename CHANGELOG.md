@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2.3.6
+
+- 修复 `OBSWebSocketClient` 在 `request()` 或 `_recv_json()` 期间并发 `close()` 置空 `self.ws` 引发 `AttributeError` 的竞态，并区分握手阶段与运行期 Close 帧（运行期断开不再误当作请求异常吞掉断连）。
+- 修复 `OBSController` 已停止后调用 `reconnect()` 仍覆写状态消息、`_execute()` 预检与 `apply_connection_config()` 配置切换窗口期竞争发送指令的边界问题；连接 OBS 遇到认证或握手拒绝时在桌面与手机端明确展示具体原因。
+- 加固局域网手机服务与地址校验：`RemoteServer` 校验多值/空 `Origin`、多值 `Host`、多值/空 `Sec-Fetch-Site` 及含 `?`/`#`/控制字符的来源头；`do_POST()` 读取慢速请求体后无论成功与否统一恢复 socket 默认超时；`lan_addresses()` 精确以 RFC 1918 私网优先于文档地址段排序。
+- 加固配置与系统兼容：`validate_obs_host()` 拦截全角冒号、越界数字分段、非法 DNS 标签与超长域名，连接本机不同端口时不再误继承默认检测端口密码；Windows 标题栏适配在不支持属性 `20` 的 Win10 1903/1909 系统自动回退属性 `19`；提示音替换遇到音频占用时先停止异步播放再重试，并显式声明 Win32 凭据 API 返回类型。
+- 优化桌面与手机交互体验：桌面端提交前复查控制器状态防重复发送，切换网卡或端口时同步重置「已复制」反馈，端口冲突或权限不足返回清晰中文提示；设置窗口随复选框联动禁用状态，活动记录弹窗在用户翻看历史日志时保持滚动位置并支持 `Ctrl+C` 复制；手机端自动清洗非法字符或脏缓存 token、清理配对链接零宽字符，并在控制结果未知时保持锁定直至状态轮询确认完成。
+- 开源协议变更为 **CC BY-NC 4.0（Attribution-NonCommercial 4.0 International）**，同步更新 `LICENSE`、`NOTICE.txt`、`CONTRIBUTING.md` 及双语自述文件。
+- 新增 17 项 Python 回归测试与 3 项手机脚本测试（总计 245 项 Python 测试与 59 项手机脚本测试）。
+
 ## 2.3.5
 
 - 修复 `OBSWebSocketClient` 默认连接受终端环境变量 `HTTP_PROXY` / `http_proxy`（如 Clash/v2ray 代理）劫持的问题，以及阻塞建连过程中跨线程调用 `close()` 可能遗留未关闭连接句柄的竞态；将 `OBSController` 主动重连或关闭期间清理旧连接与异常状态更新统一纳入线程安全保护，避免误报断连错误日志并覆盖重连提示。

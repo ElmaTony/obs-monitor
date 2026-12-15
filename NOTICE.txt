@@ -1,9 +1,10 @@
 OBS Monitor / obs-monitor
 https://github.com/ElmaTony/obs-monitor
 
-The application source is licensed under GPL-3.0-only. See LICENSE.
-Complete corresponding source and build instructions are provided in the source
-archive published with each release and in the repository above.
+The application source is licensed under CC BY-NC 4.0 (Creative Commons
+Attribution-NonCommercial 4.0 International; SPDX: CC-BY-NC-4.0). See LICENSE.
+Source archives and build instructions are provided with each release and in
+the repository above.
 
 Third-party components retain their own licenses. Full license texts collected
 from the build distributions are included in licenses/ and embedded in the app.

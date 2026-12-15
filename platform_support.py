@@ -32,22 +32,36 @@ def set_title_bar_theme(handle, dark, background, foreground, force=False):
     try:
         setter = _dwm_setter()
         colors = [int(value.lstrip("#"), 16) for value in (background, foreground)]
-        values = [(20, int(bool(dark)))]  # DWMWA_USE_IMMERSIVE_DARK_MODE
+        dark_value = int(bool(dark))
+        values = []
         for attribute, rgb in zip((35, 36), colors):  # CAPTION_COLOR / TEXT_COLOR
             values.append((attribute, (rgb & 255) << 16 | rgb & 0xff00 | rgb >> 16))
         if len(_TITLE_BAR_CACHE) > 32:
             _TITLE_BAR_CACHE.clear()
         cached = None if force else _TITLE_BAR_CACHE.get(handle)
-        for attribute, value in values:
+
+        def apply_attribute(attribute, value):
             if attribute in _UNSUPPORTED_DWM_ATTRS or (cached is not None and cached.get(attribute) == value):
-                continue
+                return 0
             data = wintypes.DWORD(value)
             hr = setter(handle, attribute, ctypes.byref(data), ctypes.sizeof(data))
             if isinstance(hr, int):
                 if hr == 0:
                     _TITLE_BAR_CACHE.setdefault(handle, {})[attribute] = value
-                elif attribute in (35, 36) and (hr & 0xFFFFFFFF) == 0x80070057:
+                elif attribute in (19, 20, 35, 36) and (hr & 0xFFFFFFFF) == 0x80070057:
                     _UNSUPPORTED_DWM_ATTRS.add(attribute)
+            return hr
+
+        # Try modern DWMWA_USE_IMMERSIVE_DARK_MODE (20); fall back to legacy 19 on Win10 1903/1909.
+        if 20 not in _UNSUPPORTED_DWM_ATTRS:
+            hr = apply_attribute(20, dark_value)
+            if isinstance(hr, int) and (hr & 0xFFFFFFFF) == 0x80070057:
+                apply_attribute(19, dark_value)
+        elif 19 not in _UNSUPPORTED_DWM_ATTRS:
+            apply_attribute(19, dark_value)
+
+        for attribute, value in values:
+            apply_attribute(attribute, value)
     except (AttributeError, OSError):
         pass
 
@@ -132,15 +146,18 @@ def _advapi32():
         wintypes.DWORD,
         ctypes.POINTER(ctypes.POINTER(_CREDENTIALW)),
     ]
+    dll.CredReadW.restype = wintypes.BOOL
     dll.CredWriteW.argtypes = [
         ctypes.POINTER(_CREDENTIALW),
         wintypes.DWORD,
     ]
+    dll.CredWriteW.restype = wintypes.BOOL
     dll.CredDeleteW.argtypes = [
         wintypes.LPCWSTR,
         wintypes.DWORD,
         wintypes.DWORD,
     ]
+    dll.CredDeleteW.restype = wintypes.BOOL
     dll.CredFree.argtypes = [ctypes.c_void_p]
     dll.CredFree.restype = None
     return dll
@@ -301,7 +318,11 @@ class AudioPlayer:
                 output.setsampwidth(2)
                 output.setframerate(sample_rate)
                 output.writeframes(samples.tobytes())
-            temporary.replace(path)
+            try:
+                temporary.replace(path)
+            except PermissionError:
+                winsound.PlaySound(None, 0)
+                temporary.replace(path)
         finally:
             try:
                 temporary.unlink(missing_ok=True)

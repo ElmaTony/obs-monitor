@@ -238,7 +238,7 @@ node test_mobile_races.cjs
 node test_mobile_pairing.cjs
 ```
 
-- **自动化覆盖**：共 228 项 Python 测试与 56 项手机脚本测试，覆盖录制控制、状态确认、极低帧率编码器收尾、原始字节计数、提示音回放与缓存、设置校验、持久配对、断网恢复、桌面 UI 交互与乱序请求竞争。
+- **自动化覆盖**：共 245 项 Python 测试与 59 项手机脚本测试，覆盖录制控制、状态确认、极低帧率编码器收尾、原始字节计数、提示音回放与缓存、设置校验、持久配对、断网恢复、桌面 UI 交互与乱序请求竞争。
 - **持续集成与发行验证**：源码在 Windows x64 与 ARM64 原生运行器上自动执行 [GitHub Actions 检查](https://github.com/ElmaTony/obs-monitor/actions)；每次发版包均在双架构运行器上完成模拟 OBS WebSocket v5 联调、单实例保护及静默安装/卸载冒烟验收。
 - **实机基线**：2026-11-16 在 Windows x64 真实 OBS Studio 33.0.1（1080p60 / NVENC H.264 / MKV）与安卓 Chrome 上完成两端控制、原始字节一致性、无参数复连、重启保配对及每 6 秒一帧极限收尾实测。
 
@@ -251,6 +251,6 @@ node test_mobile_pairing.cjs
 
 ## 许可证
 
-本项目基于 [GPL-3.0-only](LICENSE) 开源发布。第三方依赖组件的许可声明见 [NOTICE.txt](NOTICE.txt) 与 [licenses/](licenses/)。
+本项目基于 [CC BY-NC 4.0](LICENSE)（署名-非商业性使用 4.0 国际）开源发布。第三方依赖组件的许可声明见 [NOTICE.txt](NOTICE.txt) 与 [licenses/](licenses/)。
 
 OBS Studio 需由用户单独安装；OBS Monitor 为独立开源项目，与 OBS Studio 官方无隶属关系。

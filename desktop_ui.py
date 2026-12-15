@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import math
 import queue
 import sys
@@ -11,7 +12,9 @@ import qrcode
 from PySide6.QtCore import (
     QEasingCurve, QEvent, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (
+    QColor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog,
     QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
@@ -91,6 +94,16 @@ _ICON_CACHE = {}
 
 def _format_threshold_gb(value):
     return f"{float(value):.1f}".rstrip("0").rstrip(".")
+
+
+def _format_remote_bind_error(port, exc):
+    winerr = getattr(exc, "winerror", None)
+    err = getattr(exc, "errno", None)
+    if winerr == 10048 or err == errno.EADDRINUSE:
+        return f"手机网页端口 {port} 已被其他程序占用，请更换端口后重试"
+    if winerr == 10013 or err == errno.EACCES:
+        return f"无法监听端口 {port}（权限不足或被系统保留），请更换其他端口"
+    return str(exc)
 
 
 def text(value, role="body"):
@@ -289,10 +302,20 @@ class NumberField(QFrame):
             event.ignore()
             return True
         if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
-            self.setProperty("focused", event.type() == QEvent.Type.FocusIn)
+            self.setProperty("focused", event.type() == QEvent.Type.FocusIn and self.isEnabled())
             self.style().unpolish(self)
             self.style().polish(self)
         return super().eventFilter(watched, event)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange:
+            if not self.isEnabled():
+                self.setProperty("focused", False)
+                self.style().unpolish(self)
+                self.style().polish(self)
+            else:
+                self._update_buttons()
 
 
 class PasswordField(QFrame):
@@ -486,6 +509,7 @@ class MonitorApp(QMainWindow):
         self._title_colors = None
         self._style_cache = {}
         self._qr_cache = (None, None)
+        self._last_remote_endpoint = None
         self._copy_link_timer = QTimer(self)
         self._copy_link_timer.setSingleShot(True)
         self._copy_link_timer.timeout.connect(lambda: self.copy_button.setText("复制链接"))
@@ -713,6 +737,7 @@ class MonitorApp(QMainWindow):
         self.activity_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.activity_list.setItemDelegate(ActivityDelegate(self, multiline=False, parent=self.activity_list))
         self.activity_list.itemDoubleClicked.connect(lambda *_: self.open_activity_log())
+        self._install_activity_copy_shortcut(self.activity_list)
         layout.addWidget(self.activity_list, 1)
 
         self.activity_empty_label = text("暂无活动记录", "small")
@@ -931,6 +956,7 @@ QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{background:{p['surface_alt']};b
 QComboBox:hover, QLineEdit:hover {{border-color:{p['line_strong']};}}
 QComboBox:focus, QLineEdit:focus {{border-color:{p['accent']};}}
 QFrame[kind='numberField'] {{background:{p['surface_alt']};border:1px solid {p['line']};border-radius:8px;}}
+QFrame[kind='numberField']:disabled {{background:{p['subtle']};color:{p['disabled']};}}
 QFrame[kind='numberField'][focused='true'] {{border-color:{p['accent']};}}
 QFrame[kind='numberField'] QSpinBox, QFrame[kind='numberField'] QDoubleSpinBox, QFrame[kind='numberField'] QLineEdit {{background:transparent;border:0;padding:0 5px;min-height:24px;}}
 QFrame[kind='numberField'] QSpinBox::up-button, QFrame[kind='numberField'] QSpinBox::down-button,
@@ -1093,21 +1119,42 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         if self._activity_dialog_clear is not None:
             self._activity_dialog_clear.setEnabled(count > 0)
 
+    def _copy_selected_activity(self, list_widget):
+        item = list_widget.currentItem()
+        if item is not None:
+            QApplication.clipboard().setText(item.text())
+
+    def _install_activity_copy_shortcut(self, list_widget):
+        shortcut = QShortcut(QKeySequence.StandardKey.Copy, list_widget)
+        shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        shortcut.activated.connect(lambda lw=list_widget: self._copy_selected_activity(lw))
+
     def _log(self, message, level="info"):
         stamp = f"{datetime.now():%H:%M:%S}"
         entry = (stamp, level, str(message))
+        dialog_list = self._activity_dialog_list
+        old_scroll = 0
+        at_top = True
+        if dialog_list is not None:
+            scrollbar = dialog_list.verticalScrollBar()
+            old_scroll = scrollbar.value()
+            at_top = old_scroll == 0
         self.activity_entries.insert(0, entry)
         if len(self.activity_entries) > MAX_ACTIVITY_ENTRIES:
             self.activity_entries.pop()
             if self.activity_list.count() >= MAX_ACTIVITY_ENTRIES:
                 self.activity_list.takeItem(self.activity_list.count() - 1)
-            if self._activity_dialog_list is not None and self._activity_dialog_list.count() >= MAX_ACTIVITY_ENTRIES:
-                self._activity_dialog_list.takeItem(self._activity_dialog_list.count() - 1)
+            if dialog_list is not None and dialog_list.count() >= MAX_ACTIVITY_ENTRIES:
+                dialog_list.takeItem(dialog_list.count() - 1)
         self.activity_list.insertItem(0, self._make_activity_item(*entry))
         self.activity_list.scrollToTop()
-        if self._activity_dialog_list is not None:
-            self._activity_dialog_list.insertItem(0, self._make_activity_item(*entry))
-            self._activity_dialog_list.scrollToTop()
+        if dialog_list is not None:
+            dialog_list.insertItem(0, self._make_activity_item(*entry))
+            if at_top:
+                dialog_list.scrollToTop()
+            else:
+                row_height = max(0, dialog_list.sizeHintForRow(0))
+                dialog_list.verticalScrollBar().setValue(old_scroll + row_height)
         self._sync_activity_chrome()
 
     def clear_activity_log(self):
@@ -1203,6 +1250,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         full_list.setItemDelegate(ActivityDelegate(self, multiline=True, parent=full_list))
         for entry in self.activity_entries:
             full_list.addItem(self._make_activity_item(*entry))
+        self._install_activity_copy_shortcut(full_list)
         card_layout.addWidget(full_list, 1)
 
         empty_label = self._activity_dialog_empty = text("暂无活动记录", "muted")
@@ -1341,6 +1389,10 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
     def perform(self, action):
         if self._busy or self.closed:
             return
+        state = self.controller.snapshot()
+        if state["busy"] or not state["allowed"].get(action):
+            self._tick()
+            return
         self._busy = True
         self.controller.submit(action).add_done_callback(lambda result: self.events.put(("command_result", result)))
         self._tick()
@@ -1389,7 +1441,10 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         if self.pairing_identity is None:
             self.pairing_identity = PairingIdentity.persistent()
         remote = RemoteServer(self.controller, port=port, identity=self.pairing_identity)
-        remote.start()
+        try:
+            remote.start()
+        except OSError as exc:
+            raise OSError(_format_remote_bind_error(port, exc)) from exc
         return remote
 
     def _request_address_refresh(self):
@@ -1412,6 +1467,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
     def _select_network_address(self, index):
         self._address_manually_selected = True
+        self._reset_copy_link_feedback()
 
     def _on_addresses_ready(self, addresses):
         if self.closed:
@@ -1456,7 +1512,11 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self.qr_label.setPixmap(QPixmap())
             self.qr_label.setText(error)
         can_copy = self.remote is not None and bool(self._known_addresses)
-        if not can_copy:
+        endpoint = (self.address_combo.currentData(), port) if can_copy else None
+        if endpoint != self._last_remote_endpoint:
+            self._last_remote_endpoint = endpoint
+            self._reset_copy_link_feedback()
+        elif not can_copy:
             self._reset_copy_link_feedback()
         self.copy_button.setEnabled(can_copy)
         self._update_copy_icon()
@@ -1663,10 +1723,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         threshold.setDecimals(1)
         threshold.setSuffix(" GB")
         threshold.setValue(self.config.threshold_gb)
+        remote_fields = {}
         for title, widget in (("手机网页端口", remote_port), ("大小提醒阈值", threshold)):
             field = NumberField(widget, title)
             field.setMinimumHeight(34)
             remote_form.addRow(title, field)
+            remote_fields[title] = field
         remote_layout.addLayout(remote_form)
         remote_enabled = ChoiceCheck("开启手机局域网遥控")
         remote_enabled.setMinimumHeight(24)
@@ -1674,6 +1736,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         alert_enabled = ChoiceCheck("达到大小阈值后提醒一次")
         alert_enabled.setMinimumHeight(24)
         alert_enabled.setChecked(self.config.alert_enabled)
+        remote_port_field = remote_fields["手机网页端口"]
+        threshold_field = remote_fields["大小提醒阈值"]
+        remote_port_field.setEnabled(remote_enabled.isChecked())
+        threshold_field.setEnabled(alert_enabled.isChecked())
+        remote_enabled.toggled.connect(remote_port_field.setEnabled)
+        alert_enabled.toggled.connect(threshold_field.setEnabled)
         remote_layout.addWidget(remote_enabled)
         remote_layout.addWidget(alert_enabled)
         scroll_layout.addWidget(remote_card)

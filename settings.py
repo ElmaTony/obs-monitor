@@ -37,6 +37,8 @@ def is_local_obs_host(host: str) -> bool:
 
 def validate_obs_host(raw_host):
     address = raw_host.strip() or "127.0.0.1"
+    if "：" in address:
+        raise ValueError("OBS 地址请只填写 IP 或主机名，端口请在下方单独填写")
     if any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in "/?#@\\%\"'<>*|" for c in address):
         raise ValueError("OBS 地址请只填写 IP 或主机名")
     if not address.strip("."):
@@ -62,8 +64,27 @@ def validate_obs_host(raw_host):
             raise ValueError("OBS 地址不能使用组播地址，请填写单播 IP 或主机名")
         if unwrapped == ipaddress.IPv4Address("255.255.255.255"):
             raise ValueError("OBS 地址不能使用广播地址，请填写单播 IP 或主机名")
-    elif address.startswith(".") or ".." in address:
-        raise ValueError("OBS 地址请只填写 IP 或主机名")
+    else:
+        if address.startswith(".") or ".." in address:
+            raise ValueError("OBS 地址请只填写 IP 或主机名")
+        host_no_dot = address[:-1] if address.endswith(".") else address
+        labels = host_no_dot.split(".")
+        if not labels or any(not label for label in labels):
+            raise ValueError("OBS 地址请只填写 IP 或主机名")
+        if labels[-1].isascii() and labels[-1].isdigit():
+            raise ValueError("OBS 地址请填写有效的 IP 或主机名")
+        try:
+            ascii_labels = [label.encode("idna").decode("ascii") for label in labels]
+        except UnicodeError as exc:
+            raise ValueError("OBS 地址请只填写 IP 或主机名") from exc
+        if len(".".join(ascii_labels)) > 253:
+            raise ValueError("OBS 地址请只填写 IP 或主机名")
+        for ascii_label in ascii_labels:
+            if (not (1 <= len(ascii_label) <= 63)
+                    or ascii_label.startswith("-")
+                    or ascii_label.endswith("-")
+                    or not all(c.isascii() and (c.isalnum() or c == "-") for c in ascii_label)):
+                raise ValueError("OBS 地址请只填写 IP 或主机名")
     return address
 
 
@@ -102,8 +123,6 @@ class AppConfig:
                 result.obs_host = validate_obs_host(raw["obs_host"])
             except ValueError:
                 result.obs_host = host
-        if not stored_password and not is_local_obs_host(result.obs_host):
-            result.obs_password = ""
         for key in ("obs_port", "remote_port"):
             raw_value = raw.get(key, getattr(result, key))
             if isinstance(raw_value, bool):
@@ -114,6 +133,8 @@ class AppConfig:
                     setattr(result, key, value)
             except (TypeError, ValueError, OverflowError):
                 pass
+        if not stored_password and (not is_local_obs_host(result.obs_host) or result.obs_port != port):
+            result.obs_password = ""
         for key in ("remote_enabled", "sound_enabled", "alert_enabled", "help_seen"):
             if isinstance(raw.get(key), bool):
                 setattr(result, key, raw[key])

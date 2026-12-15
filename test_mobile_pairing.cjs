@@ -328,6 +328,17 @@ async function pairingRequiredUpdatesHintAndCommandState() {
   assert.equal(h.ids.commandState.textContent, '尚未配对');
 }
 
+async function zeroWidthCharactersInPastedPairingLinkAreCleaned() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  h.ids.pairLink.value = `\u200Bhttp://pc:8765/#token=${savedToken}\uFEFF`;
+  h.ids.pairConnect.listeners.click();
+  const request = h.pending('/api/status');
+  assert.equal(request.options.headers['X-OBS-Token'], savedToken);
+  await h.respond(request, state());
+  assert.equal(h.ids.pairing.hidden, true);
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -344,7 +355,7 @@ async function pairingRequiredUpdatesHintAndCommandState() {
     enterKeyInPairingInputSubmitsLink,unauthorizedControlTransitionsToPairingWithoutDuplicateToast,
     schemelessForeignHostPortIsRejectedWithoutSendingToken,failedPairingConnectDoesNotShowDuplicateRetryButton,
     restrictedWebviewHistoryFailureDoesNotBreakPairing,schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken,
-    pairingRequiredUpdatesHintAndCommandState];
+    pairingRequiredUpdatesHintAndCommandState,zeroWidthCharactersInPastedPairingLinkAreCleaned];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

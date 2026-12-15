@@ -212,8 +212,16 @@
     applyTheme();
   });
 
+  const sanitizeToken = value => (typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value)) ? value : '';
   const parameters = new URLSearchParams(location.hash.slice(1));
-  let token = parameters.get('token') || readStorage('localStorage', 'obs-token') || readStorage('sessionStorage', 'obs-token') || '';
+  const storedLocalToken = readStorage('localStorage', 'obs-token');
+  const storedSessionToken = readStorage('sessionStorage', 'obs-token');
+  const validHashToken = sanitizeToken(parameters.get('token'));
+  const validLocalToken = sanitizeToken(storedLocalToken);
+  const validSessionToken = sanitizeToken(storedSessionToken);
+  if (storedLocalToken && !validLocalToken) writeStorage('localStorage', 'obs-token', null);
+  if (storedSessionToken && !validSessionToken) writeStorage('sessionStorage', 'obs-token', null);
+  let token = validHashToken || validLocalToken || validSessionToken || '';
   function rememberToken(value) {
     writeStorage('localStorage', 'obs-token', value || null);
     writeStorage('sessionStorage', 'obs-token', value || null);
@@ -225,7 +233,7 @@
   // is blocked. It is never transmitted as part of the HTTP URL.
   let current = null, acceptedRevision = -1, acceptedInstance = '', receivedAt = 0, receivedWallAt = 0, lastLive = null;
   const retiredInstances = new Set();
-  let pendingControl = false, soundBusy = false, pairingBusy = false, stopped = false, toastTimer;
+  let pendingControl = false, reconcilingControl = false, soundBusy = false, pairingBusy = false, stopped = false, toastTimer;
   let pollTimer, statusFlight = null, statusGeneration = 0, pollFailures = 0;
   let controlFlight = null, soundFlight = null, pairingFlight = null;
   let pairingGeneration = 0;
@@ -236,7 +244,7 @@
       if (flight) flight.controller.abort();
     }
     controlFlight = soundFlight = pairingFlight = null;
-    pendingControl = soundBusy = pairingBusy = false;
+    pendingControl = reconcilingControl = soundBusy = pairingBusy = false;
   }
 
   async function api(path, body, suppliedController) {
@@ -301,14 +309,14 @@
   }
   function enableButtons() {
     document.querySelectorAll('[data-action]').forEach(button => {
-      const available = Boolean(current && !expired() && !pendingControl && !pairingBusy && !current.busy && current.allowed[button.dataset.action]);
+      const available = Boolean(current && !expired() && !pendingControl && !reconcilingControl && !pairingBusy && !current.busy && current.allowed[button.dataset.action]);
       button.disabled = !available;
       button.dataset.available = String(available);
       button.setAttribute('aria-disabled', String(!available));
     });
     $('commandState').textContent = $('pairing').hidden === false ? '尚未配对' :
       pairingBusy ? '正在更新设备配对…' : pendingControl ? '正在等待 OBS 确认…' :
-      current?.busy ? '电脑正在处理操作…' : expired() ? '等待最新状态' : '与电脑状态同步';
+      reconcilingControl ? '正在确认操作结果…' : current?.busy ? '电脑正在处理操作…' : expired() ? '等待最新状态' : '与电脑状态同步';
     $('forget').disabled = !current || pendingControl || soundBusy || pairingBusy;
   }
   function formatActionError(error, fallback) {
@@ -363,6 +371,7 @@
     if (state.revision < acceptedRevision) return false;
     acceptedRevision = state.revision;
     pollFailures = 0;
+    reconcilingControl = false;
     latestControlBudget = Number.isFinite(state.control_timeout_ms) ? Math.max(10000, state.control_timeout_ms + 3000) : 10000;
     current = state;
     receivedAt = now();
@@ -372,6 +381,7 @@
   }
   function offline(message) {
     current = null;
+    reconcilingControl = false;
     lastLive = false;
     $('connection').classList.remove('online');
     $('connection').lastElementChild.textContent = '连接已断开';
@@ -443,7 +453,7 @@
 
   document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', async () => {
     const action = button.dataset.action;
-    if (button.disabled || pendingControl || pairingBusy || !current || expired() || current.busy || !current.allowed[action]) return;
+    if (button.disabled || pendingControl || reconcilingControl || pairingBusy || !current || expired() || current.busy || !current.allowed[action]) return;
     const controller = new AbortController(), flight = {controller};
     controlFlight = flight;
     pendingControl = true;
@@ -458,6 +468,9 @@
     } catch (error) {
       if (error.obsolete) return;
       if (error.status === 401) {requirePairing(error.message); return;}
+      if (error.name === 'AbortError' || error.status === 504 || (!error.status && !error.localError)) {
+        reconcilingControl = true;
+      }
       toast(formatActionError(error, '无法连接电脑，操作状态未知，正在重新确认。'));
     } finally {
       if (controlFlight === flight) {
@@ -514,7 +527,7 @@
   });
   function connectByLink() {
     try {
-      const raw = $('pairLink').value.trim();
+      const raw = $('pairLink').value.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
       let link;
       try {
         if (raw.startsWith('#')) {

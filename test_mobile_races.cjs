@@ -387,6 +387,34 @@ async function nonObjectJsonResponseDoesNotThrowTypeError() {
   assert.deepEqual(h.errors,[]);
 }
 
+async function unknownControlResultLocksButtonsUntilStatusReconciles() {
+  const h = harness();
+  await h.initial();
+  const click = h.button('pause').listeners.click();
+  const command = h.pending('/api/control');
+  command.done = true;
+  command.reject(Object.assign(Error('timeout'), {name: 'AbortError'}));
+  await click;
+  assert.ok(h.buttons.every(b => b.disabled), 'Buttons must remain locked until status poll reconciles');
+  assert.equal(h.ids.commandState.textContent, '正在确认操作结果…');
+  await h.button('pause').listeners.click();
+  assert.equal(h.requests.filter(r => r.url === '/api/control').length, 1);
+  await h.respond(h.pending('/api/status'), state(5, true));
+  assert.equal(h.button('resume').disabled, false);
+  assert.equal(h.ids.commandState.textContent, '与电脑状态同步');
+}
+
+async function dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch() {
+  const local = new Map([['obs-token', '脏数据\n无效']]);
+  const h = harness(false, {local, hash: '#token=非法token值'});
+  assert.equal(h.errors.length, 0);
+  assert.equal(local.has('obs-token'), false);
+  const req = h.pending('/api/status');
+  assert.equal(req.options.headers['X-OBS-Token'], undefined);
+  await h.respond(req, {message: '尚未配对'}, 401);
+  assert.equal(h.ids.pairing.hidden, false);
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -402,7 +430,8 @@ if (require.main === module) (async()=>{
     offlineBeforeFirstSampleDoesNotClaimPreviousData,pollFailureDuringPendingControlKeepsStateAndControlsPending,
     disabledAlertClearsAlertedHintAndPrefersThresholdGb,manualRetryShowsPendingStateAndRecovers,
     soundToggleDisablesForgetAndRollsBackWhenConnectionDrops,
-    staleOrDisconnectedExceedingThresholdUsesMutedProgressBarAndInitialHint,nonObjectJsonResponseDoesNotThrowTypeError]) {
+    staleOrDisconnectedExceedingThresholdUsesMutedProgressBarAndInitialHint,nonObjectJsonResponseDoesNotThrowTypeError,
+    unknownControlResultLocksButtonsUntilStatusReconciles,dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

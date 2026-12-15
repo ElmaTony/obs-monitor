@@ -53,13 +53,16 @@ class OBSWebSocketClient:
         secret = base64.b64encode(hashlib.sha256((password + salt).encode()).digest()).decode()
         return base64.b64encode(hashlib.sha256((secret + challenge).encode()).digest()).decode()
 
-    def _recv_json(self):
+    def _recv_json(self, ws=None, handshake=False):
+        ws = self.ws if ws is None else ws
+        if ws is None:
+            raise ConnectionError("OBS 连接已断开")
         try:
-            if isinstance(self.ws, websocket.WebSocket):
-                with self.ws.readlock:
-                    opcode, raw_data = self.ws.recv_data()
+            if isinstance(ws, websocket.WebSocket):
+                with ws.readlock:
+                    opcode, raw_data = ws.recv_data()
                 if opcode == websocket.ABNF.OPCODE_CLOSE:
-                    if isinstance(raw_data, (bytes, bytearray)) and len(raw_data) >= 2:
+                    if handshake and isinstance(raw_data, (bytes, bytearray)) and len(raw_data) >= 2:
                         code = struct.unpack("!H", raw_data[:2])[0]
                         if code == 4009:
                             raise OBSRequestError("OBS 认证失败，请检查密码")
@@ -73,7 +76,7 @@ class OBSWebSocketClient:
                 else:
                     raw = ""
             else:
-                raw = self.ws.recv()
+                raw = ws.recv()
         except websocket.WebSocketException as exc:
             _raise_ws_error(exc)
         except UnicodeDecodeError as exc:
@@ -107,7 +110,7 @@ class OBSWebSocketClient:
             self._close_connection(ws)
             raise ConnectionError("OBS 连接已断开")
         try:
-            hello = self._recv_json()
+            hello = self._recv_json(ws=ws, handshake=True)
             if hello.get("op") != 0:
                 raise RuntimeError("OBS 握手失败")
             data = {"rpcVersion": 1, "eventSubscriptions": 0}
@@ -126,10 +129,10 @@ class OBSWebSocketClient:
                     raise OBSRequestError("请在连接设置中填写 OBS WebSocket 密码")
                 data["authentication"] = self.build_authentication(self.password, auth["salt"], auth["challenge"])
             try:
-                self.ws.send(json.dumps({"op": 1, "d": data}))
+                ws.send(json.dumps({"op": 1, "d": data}))
             except websocket.WebSocketException as exc:
                 _raise_ws_error(exc)
-            identified = self._recv_json()
+            identified = self._recv_json(ws=ws, handshake=True)
             if identified.get("op") != 2:
                 raise OBSRequestError("OBS 认证失败，请检查密码")
             return hello_data
@@ -138,26 +141,27 @@ class OBSWebSocketClient:
             raise
 
     def request(self, request_type, request_data=None):
-        if self.ws is None:
+        ws = self.ws
+        if ws is None:
             raise ConnectionError("OBS 未连接")
         request_id = uuid.uuid4().hex
         data = {"requestType": request_type, "requestId": request_id}
         if request_data is not None:
             data["requestData"] = request_data
         try:
-            self.ws.send(json.dumps({"op": 6, "d": data}))
+            ws.send(json.dumps({"op": 6, "d": data}))
         except websocket.WebSocketException as exc:
             _raise_ws_error(exc)
         deadline = time.monotonic() + self.timeout
-        has_settimeout = hasattr(self.ws, "settimeout")
+        has_settimeout = hasattr(ws, "settimeout")
         try:
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
                 if has_settimeout:
-                    self.ws.settimeout(max(0.05, remaining))
-                message = self._recv_json()
+                    ws.settimeout(max(0.05, remaining))
+                message = self._recv_json(ws=ws, handshake=False)
                 if message.get("op") == 5:
                     continue
                 payload = message.get("d")
@@ -173,9 +177,9 @@ class OBSWebSocketClient:
                 return {} if response is None else response
             raise TimeoutError("OBS 响应超时")
         finally:
-            if has_settimeout and self.ws is not None:
+            if has_settimeout:
                 try:
-                    self.ws.settimeout(self.timeout)
+                    ws.settimeout(self.timeout)
                 except Exception:
                     pass
 
@@ -353,6 +357,8 @@ class OBSController:
 
     def reconnect(self):
         with self._lock:
+            if self._stop.is_set():
+                return
             self._reconnect.set()
             self._last_error = ""
             self._state.update(connected=False, message="正在重新连接 OBS…")
@@ -532,12 +538,17 @@ class OBSController:
         try:
             if time.monotonic() - queued_at > 6:
                 raise OBSRequestError("操作等待超时，请确认当前状态后重试")
-            if self._stop.is_set() or self._reconnect.is_set():
-                raise OBSRequestError("软件已关闭或 OBS 连接已重置，操作未执行")
+            with self._lock:
+                if self._stop.is_set() or self._reconnect.is_set():
+                    raise OBSRequestError("软件已关闭或 OBS 连接已重置，操作未执行")
+                if self._reconfiguring:
+                    raise OBSRequestError("OBS 连接设置正在更新，操作未执行")
             data = self._client.get_record_status()
             with self._lock:
                 if self._stop.is_set() or self._reconnect.is_set():
                     raise OBSRequestError("软件已关闭或 OBS 连接已重置，操作未执行")
+                if self._reconfiguring:
+                    raise OBSRequestError("OBS 连接设置正在更新，操作未执行")
                 preflight_events, _ = self._observe_locked(data)
                 allowed_now = self.snapshot()["allowed"][action]
                 if allowed_now:
@@ -554,8 +565,10 @@ class OBSController:
                 # transitions, fractional frame rates still need at least two
                 # frame intervals before the output flag flips.
                 self._drain_seconds = min(600.0, (64 if action == "stop" else 2) * frame_interval)
-            if self._stop.is_set() or self._reconnect.is_set():
-                raise OBSRequestError("软件已关闭或 OBS 连接已重置，操作未执行")
+                if self._stop.is_set() or self._reconnect.is_set():
+                    raise OBSRequestError("软件已关闭或 OBS 连接已重置，操作未执行")
+                if self._reconfiguring:
+                    raise OBSRequestError("OBS 连接设置正在更新，操作未执行")
             request_sent = True
             response = self._client.request(REQUESTS[action])
             if action == "stop" and isinstance(response, dict):
@@ -706,7 +719,12 @@ class OBSController:
                         self._state.update(connected=False, busy=False)
                         emit_error = False
                     else:
-                        self._state.update(connected=False, busy=False, message="未连接 OBS · 请打开 OBS 并检查 WebSocket 设置")
+                        status_message = (
+                            f"未连接 OBS · {exc}"
+                            if isinstance(exc, OBSRequestError)
+                            else "未连接 OBS · 请打开 OBS 并检查 WebSocket 设置"
+                        )
+                        self._state.update(connected=False, busy=False, message=status_message)
                         emit_error = message != self._last_error
                         if emit_error:
                             self._last_error = message

@@ -52,7 +52,11 @@ class _RemoteHTTPServer(ThreadingHTTPServer):
 
 
 def _same_origin(origin, host_header):
-    if not host_header:
+    if not origin or not host_header:
+        return False
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in "?#" for c in origin):
+        return False
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in "?#" for c in host_header):
         return False
     try:
         parsed_origin = urlsplit(origin)
@@ -87,6 +91,15 @@ def _public_state(state):
 
 # VPN benchmark addresses (198.18/15) are not reachable from a phone's Wi-Fi.
 _BENCHMARK_NETWORK = ipaddress.ip_network("198.18.0.0/15")
+_RFC1918_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+)
+
+
+def _is_rfc1918(parsed):
+    return any(parsed in network for network in _RFC1918_NETWORKS)
 
 
 def _parse_usable_lan_ipv4(ip):
@@ -103,8 +116,7 @@ def _parse_usable_lan_ipv4(ip):
 def lan_addresses():
     addresses = []
     preferred = None
-    cgnat = ipaddress.ip_network("100.64.0.0/10")
-    rfc1918_172 = ipaddress.ip_network("172.16.0.0/12")
+    rfc1918_172 = _RFC1918_NETWORKS[1]
     for target in ("192.0.2.1", "192.168.1.1", "10.0.0.1", "172.16.0.1"):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
@@ -116,7 +128,7 @@ def lan_addresses():
         if parsed is None:
             continue
         addresses.append(candidate)
-        if parsed.is_private and parsed not in cgnat:
+        if _is_rfc1918(parsed):
             preferred = candidate
             break
     try:
@@ -138,7 +150,7 @@ def lan_addresses():
 
     def sort_key(item):
         ip, parsed = item
-        is_lan = parsed.is_private and parsed not in cgnat
+        is_lan = _is_rfc1918(parsed)
         sub_rank = 0 if ip.startswith("192.168.") else 1 if ip.startswith("10.") else 2 if parsed in rfc1918_172 else 3
         return (not is_lan, ip != preferred, sub_rank)
 
@@ -218,12 +230,16 @@ class RemoteServer:
                 if not owner._accepting.is_set():
                     self.send_payload(503, {"ok": False, "message": "手机遥控已关闭"}, head_only=head_only)
                     return False
-                sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().casefold()
-                if sec_site and sec_site not in ("same-origin", "none"):
+                sec_sites = self.headers.get_all("Sec-Fetch-Site") or ()
+                if any(value.strip().casefold() not in ("same-origin", "none") for value in sec_sites):
                     self.send_payload(403, {"ok": False, "message": "请求来源无效"}, head_only=head_only)
                     return False
-                origin = self.headers.get("Origin")
-                if origin and not _same_origin(origin, self.headers.get("Host", "")):
+                hosts = self.headers.get_all("Host") or ()
+                if len(hosts) > 1:
+                    self.send_payload(403, {"ok": False, "message": "请求来源无效"}, head_only=head_only)
+                    return False
+                origins = self.headers.get_all("Origin") or ()
+                if origins and (len(origins) != 1 or len(hosts) != 1 or not _same_origin(origins[0], hosts[0])):
                     self.send_payload(403, {"ok": False, "message": "请求来源无效"}, head_only=head_only)
                     return False
                 provided = self.headers.get("X-OBS-Token", "")
@@ -296,16 +312,22 @@ class RemoteServer:
                     read_chunk = getattr(self.rfile, "read1", self.rfile.read)
                     chunks = []
                     remaining_bytes = length
-                    while remaining_bytes > 0:
-                        left = read_deadline - time.monotonic()
-                        if left <= 0:
-                            raise TimeoutError("读取请求体超时")
-                        self.connection.settimeout(max(0.05, left))
-                        chunk = read_chunk(remaining_bytes)
-                        if not chunk:
-                            break
-                        chunks.append(chunk)
-                        remaining_bytes -= len(chunk)
+                    try:
+                        while remaining_bytes > 0:
+                            left = read_deadline - time.monotonic()
+                            if left <= 0:
+                                raise TimeoutError("读取请求体超时")
+                            self.connection.settimeout(max(0.05, left))
+                            chunk = read_chunk(remaining_bytes)
+                            if not chunk:
+                                break
+                            chunks.append(chunk)
+                            remaining_bytes -= len(chunk)
+                    finally:
+                        try:
+                            self.connection.settimeout(10)
+                        except OSError:
+                            pass
                     body = b"".join(chunks)
                     if len(body) != length:
                         raise ValueError("请求内容不完整")

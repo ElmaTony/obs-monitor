@@ -238,7 +238,7 @@ node test_mobile_races.cjs
 node test_mobile_pairing.cjs
 ```
 
-- **Automated Coverage**: 228 Python unit/UI tests and 56 mobile script tests covering recording controls, state confirmation, fractional-FPS encoder drain handling, raw output bytes, audio cues, settings validation, persistent pairing, reconnection, desktop UI regressions, and out-of-order request races.
+- **Automated Coverage**: 245 Python unit/UI tests and 59 mobile script tests covering recording controls, state confirmation, fractional-FPS encoder drain handling, raw output bytes, audio cues, settings validation, persistent pairing, reconnection, desktop UI regressions, and out-of-order request races.
 - **CI & Release Verification**: Source code is verified on native Windows x64 and ARM64 runners via [GitHub Actions](https://github.com/ElmaTony/obs-monitor/actions); release packages undergo simulated OBS WebSocket v5 integration checks, single-instance checks, and silent install/uninstall smoke tests on both architectures.
 - **Real-Hardware Baseline**: Verified on 2026-11-16 on Windows x64 with OBS Studio 33.0.1 (1080p60 / NVENC H.264 / MKV) and Android Chrome across all four controls, raw output byte parity, cookie-based reconnection, pairing persistence across restarts, and 1-frame-per-6-seconds stop drain.
 
@@ -251,6 +251,6 @@ See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECUR
 
 ## License
 
-Licensed under [GPL-3.0-only](LICENSE). Third-party notices and licenses are available in [NOTICE.txt](NOTICE.txt) and [licenses/](licenses/).
+Licensed under [CC BY-NC 4.0](LICENSE) (Creative Commons Attribution-NonCommercial 4.0 International). Third-party notices and licenses are available in [NOTICE.txt](NOTICE.txt) and [licenses/](licenses/).
 
 OBS Studio must be installed separately. OBS Monitor is an independent open-source project and is not affiliated with OBS Studio.
