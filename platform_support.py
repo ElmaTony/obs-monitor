@@ -96,21 +96,30 @@ def detect_obs_websocket_settings() -> tuple[str, int, str]:
             continue
         if not isinstance(raw, dict):
             continue
-        raw_enabled = raw.get("server_enabled", raw.get("enabled", True))
-        enabled = raw_enabled if isinstance(raw_enabled, bool) else True
+        if isinstance(raw.get("server_enabled"), bool):
+            enabled = raw["server_enabled"]
+        elif isinstance(raw.get("enabled"), bool):
+            enabled = raw["enabled"]
+        else:
+            enabled = True
         if not enabled:
             if path == candidates[0]:
                 return "127.0.0.1", 4455, ""
             continue
         raw_port = raw.get("server_port", raw.get("port", 4455))
         port = 4455
-        if not isinstance(raw_port, bool):
-            try:
-                parsed = int(raw_port)
+        if isinstance(raw_port, int) and not isinstance(raw_port, bool):
+            if 1 <= raw_port <= 65535:
+                port = raw_port
+        elif isinstance(raw_port, float):
+            if math.isfinite(raw_port) and raw_port.is_integer() and 1 <= raw_port <= 65535:
+                port = int(raw_port)
+        elif isinstance(raw_port, str):
+            text_port = raw_port.strip()
+            if text_port.isascii() and text_port.isdigit():
+                parsed = int(text_port)
                 if 1 <= parsed <= 65535:
                     port = parsed
-            except (TypeError, ValueError, OverflowError):
-                pass
         if raw.get("auth_required") is False:
             password = ""
         else:

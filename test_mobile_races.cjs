@@ -415,6 +415,36 @@ async function dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch() {
   assert.equal(h.ids.pairing.hidden, false);
 }
 
+async function offlineResetsProgressBarBackgroundToMuted() {
+  const h = harness();
+  await h.respond(h.pending('/api/status'), state(1, false, {bytes: 5 * 1073741824, threshold_bytes: 1073741824}));
+  assert.equal(h.ids.fill.style.background, 'var(--red)');
+  vm.runInContext('offline("连接已断开")', h.context);
+  assert.equal(h.ids.fill.style.background, 'var(--muted)');
+}
+
+async function lateSoundResponseDoesNotUnlockReconcilingControlOrEnableForget() {
+  const h = harness();
+  await h.initial();
+  h.ids.sound.checked = false;
+  const soundChange = h.ids.sound.listeners.change();
+  const soundReq = h.pending('/api/sound');
+  const click = h.button('pause').listeners.click();
+  const ctrlReq = h.pending('/api/control');
+  ctrlReq.done = true;
+  ctrlReq.reject(Object.assign(Error('timeout'), {name: 'AbortError'}));
+  await click;
+  assert.ok(h.buttons.every(b => b.disabled));
+  assert.equal(h.ids.forget.disabled, true);
+  await h.respond(soundReq, {ok: true, state: state(10, false, {sound_enabled: false})});
+  await soundChange;
+  assert.ok(h.buttons.every(b => b.disabled), 'Sound update must never unlock controls while reconciling');
+  assert.equal(h.ids.forget.disabled, true);
+  await h.respond(h.pending('/api/status'), state(11, true, {sound_enabled: false}));
+  assert.equal(h.button('resume').disabled, false);
+  assert.equal(h.ids.forget.disabled, false);
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -431,7 +461,8 @@ if (require.main === module) (async()=>{
     disabledAlertClearsAlertedHintAndPrefersThresholdGb,manualRetryShowsPendingStateAndRecovers,
     soundToggleDisablesForgetAndRollsBackWhenConnectionDrops,
     staleOrDisconnectedExceedingThresholdUsesMutedProgressBarAndInitialHint,nonObjectJsonResponseDoesNotThrowTypeError,
-    unknownControlResultLocksButtonsUntilStatusReconciles,dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch]) {
+    unknownControlResultLocksButtonsUntilStatusReconciles,dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch,
+    offlineResetsProgressBarBackgroundToMuted,lateSoundResponseDoesNotUnlockReconcilingControlOrEnableForget]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

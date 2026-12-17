@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2.3.7
+
+- 修复 `OBSWebSocketClient` 握手时未拦截空 `authentication: {}` 对象、未识别协议版本不兼容 Close 码 `4008` 及 `4002`–`4005` 握手拒绝码的问题，并将收发期间原生 `TimeoutError` 与 `OSError` 统一转换为清晰中文错误。
+- 修复 `OBSController` 在配置热切换期间（`_reconfiguring`）`submit()` 仍接收排队、停止后调用 `apply_connection_config()` 覆写已关闭状态、新录制未清空旧 `last_file`、连接认证失败按固定 2 秒无限重试的问题，对认证/握手类错误应用指数退避（4–15 秒，手动重连立即重置）。
+- 修复 `OBSController._execute()` 确认稳定期内外部立即重开录制或并发暂停导致的错误超时与事件丢失，并确保全部操作 `Future` 先于 `on_event` 回调完成状态结算。
+- 加固 `RemoteServer` 与网络地址校验：拒绝空端口与前导零端口的畸形 `Origin` / `Host`、拒绝重复 `X-OBS-Token` 或 `Content-Type` 请求头、设置套接字监听排队上限并过滤 RFC 1122 `0.0.0.0/8` 地址段；`/api/control` 采用单调不减超时预算，防止极低帧率确认收尾瞬间预算回落误报 `504`。
+- 加固 `settings.py` 与 `platform_support.py`：拦截 `0.0.0.0/8` 无效目标地址，解析配置端口时拒绝浮点小数，在缺少或损坏 `config.json` 时同样保证避让本机端口自连，并在读取 OBS WebSocket 配置时准确校验布尔开关。
+- 优化桌面与手机交互：`ActivityDialog` 在任意宽度与滚动条显隐变化下自动重排多行日志并保护关闭期间日志写入，`apply_settings()` 提前拒绝确认期间修改 OBS 连接并在应用后立即同步主界面、`open_settings()` 保留首次使用说明已读状态、切换网卡同步更新复制状态基准、单实例激活恢复最小化子弹窗；手机端自动清理地址栏脏 token、扩展不可见空白清理与无协议链接支持、未配对时彻底清空仪表盘残留状态、断网恢复进度条灰态，并用请求代次严格防止迟到提示音响应提前解锁等待确认状态。
+- 新增 20 项 Python 回归测试与 4 项手机脚本测试（总计 265 项 Python 测试与 63 项手机脚本测试）。
+
 ## 2.3.6
 
 - 修复 `OBSWebSocketClient` 在 `request()` 或 `_recv_json()` 期间并发 `close()` 置空 `self.ws` 引发 `AttributeError` 的竞态，并区分握手阶段与运行期 Close 帧（运行期断开不再误当作请求异常吞掉断连）。

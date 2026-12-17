@@ -219,6 +219,7 @@
   const validHashToken = sanitizeToken(parameters.get('token'));
   const validLocalToken = sanitizeToken(storedLocalToken);
   const validSessionToken = sanitizeToken(storedSessionToken);
+  if (parameters.has('token') && !validHashToken) replaceUrl(location.pathname);
   if (storedLocalToken && !validLocalToken) writeStorage('localStorage', 'obs-token', null);
   if (storedSessionToken && !validSessionToken) writeStorage('sessionStorage', 'obs-token', null);
   let token = validHashToken || validLocalToken || validSessionToken || '';
@@ -236,7 +237,7 @@
   let pendingControl = false, reconcilingControl = false, soundBusy = false, pairingBusy = false, stopped = false, toastTimer;
   let pollTimer, statusFlight = null, statusGeneration = 0, pollFailures = 0;
   let controlFlight = null, soundFlight = null, pairingFlight = null;
-  let pairingGeneration = 0;
+  let pairingGeneration = 0, reconcilePollGeneration = 0;
   let latestControlBudget = 10000;
 
   function resetInFlight() {
@@ -245,6 +246,7 @@
     }
     controlFlight = soundFlight = pairingFlight = null;
     pendingControl = reconcilingControl = soundBusy = pairingBusy = false;
+    reconcilePollGeneration = 0;
   }
 
   async function api(path, body, suppliedController) {
@@ -317,7 +319,7 @@
     $('commandState').textContent = $('pairing').hidden === false ? '尚未配对' :
       pairingBusy ? '正在更新设备配对…' : pendingControl ? '正在等待 OBS 确认…' :
       reconcilingControl ? '正在确认操作结果…' : current?.busy ? '电脑正在处理操作…' : expired() ? '等待最新状态' : '与电脑状态同步';
-    $('forget').disabled = !current || pendingControl || soundBusy || pairingBusy;
+    $('forget').disabled = !current || pendingControl || reconcilingControl || soundBusy || pairingBusy;
   }
   function formatActionError(error, fallback) {
     if (error.name === 'AbortError') return '操作结果尚未确认，正在更新当前状态。';
@@ -346,10 +348,12 @@
     $('exactSize').textContent = current.size_exact_text + (live || current.data_age_ms === null ? '' : ' · 上次有效数据');
     $('hero').classList.toggle('live', live && current.active && !current.paused);
     $('hero').classList.toggle('paused', live && current.active && current.paused);
-    const rawGb = Number.isFinite(current.threshold_gb) ? current.threshold_gb : current.threshold_bytes / 1073741824;
+    const thresholdBytes = Number.isFinite(current.threshold_bytes) && current.threshold_bytes > 0 ? current.threshold_bytes : 1;
+    const bytes = Number.isFinite(current.bytes) && current.bytes > 0 ? current.bytes : 0;
+    const rawGb = Number.isFinite(current.threshold_gb) ? current.threshold_gb : thresholdBytes / 1073741824;
     const gb = Number(rawGb.toFixed(1));
     $('limit').textContent = current.alert_enabled ? `提醒于 ${gb.toLocaleString()} GB` : '大小提醒已关闭';
-    const percent = current.alert_enabled ? Math.min(100, current.bytes / Math.max(1, current.threshold_bytes) * 100) : 0;
+    const percent = current.alert_enabled ? Math.min(100, bytes / thresholdBytes * 100) : 0;
     $('fill').style.width = percent + '%';
     const barColor = !live ? 'var(--muted)' : (current.active && current.paused) ? 'var(--warning)' : current.active ? 'var(--red)' : 'var(--accent)';
     $('fill').style.background = !live || !current.alert_enabled ? 'var(--muted)' : (percent >= 100 ? 'var(--red)' : barColor);
@@ -360,7 +364,7 @@
     notice(current.message || (!live && current.connected ? '正在重新确认电脑状态…' : ''));
     enableButtons();
   }
-  function render(state) {
+  function render(state, clearReconcile = false) {
     if (!state || !state.allowed || !Number.isSafeInteger(state.revision) || typeof state.instance_id !== 'string' || !state.instance_id) throw Object.assign(new Error('电脑返回的状态无效，请确认电脑工具和手机页面都已更新'), {localError: true});
     if (state.instance_id !== acceptedInstance) {
       if (retiredInstances.has(state.instance_id)) return false;
@@ -371,7 +375,7 @@
     if (state.revision < acceptedRevision) return false;
     acceptedRevision = state.revision;
     pollFailures = 0;
-    reconcilingControl = false;
+    if (clearReconcile) reconcilingControl = false;
     latestControlBudget = Number.isFinite(state.control_timeout_ms) ? Math.max(10000, state.control_timeout_ms + 3000) : 10000;
     current = state;
     receivedAt = now();
@@ -387,6 +391,7 @@
     $('connection').lastElementChild.textContent = '连接已断开';
     $('state').textContent = '状态已过期';
     $('hero').classList.remove('live', 'paused');
+    $('fill').style.background = 'var(--muted)';
     $('sound').disabled = true;
     const hadSample = Boolean($('size').textContent && $('size').textContent !== '—');
     if (hadSample && !$('exactSize').textContent.endsWith(' · 上次有效数据')) $('exactSize').textContent += ' · 上次有效数据';
@@ -409,6 +414,14 @@
     replaceUrl(location.pathname);
     $('pairing').hidden = false;
     offline(message);
+    $('clock').textContent = '00:00:00';
+    $('clockLabel').textContent = '录制时长';
+    $('size').textContent = '—';
+    $('exactSize').textContent = '尚未收到 OBS 数据';
+    $('limit').textContent = '';
+    $('fill').style.width = '0%';
+    $('fill').style.background = 'var(--muted)';
+    $('sound').checked = false;
     $('retry').hidden = true;
     $('pairingStatus').textContent = '尚未配对';
     $('connection').lastElementChild.textContent = '尚未配对';
@@ -433,7 +446,7 @@
     flight.promise = (async () => {
       try {
         const state = await api('/api/status', undefined, controller);
-        if (generation === statusGeneration) {render(state); pollFailures = 0;}
+        if (generation === statusGeneration) {render(state, generation >= reconcilePollGeneration); pollFailures = 0;}
       } catch (error) {
         // Superseded responses and errors must never overwrite a later control result.
         if (generation !== statusGeneration || error.obsolete) return;
@@ -463,13 +476,14 @@
     void poll();
     try {
       const result = await api('/api/control', {action}, controller);
-      render(result.state);
+      render(result.state, true);
       toast(result.message || '操作成功');
     } catch (error) {
       if (error.obsolete) return;
       if (error.status === 401) {requirePairing(error.message); return;}
       if (error.name === 'AbortError' || error.status === 504 || (!error.status && !error.localError)) {
         reconcilingControl = true;
+        reconcilePollGeneration = statusGeneration + 1;
       }
       toast(formatActionError(error, '无法连接电脑，操作状态未知，正在重新确认。'));
     } finally {
@@ -493,7 +507,7 @@
     enableButtons();
     try {
       const result = await api('/api/sound', {enabled}, controller);
-      render(result.state);
+      render(result.state, false);
       toast(enabled ? '电脑提示音已开启' : '电脑提示音已关闭');
     } catch (error) {
       if (error.obsolete) return;
@@ -527,14 +541,14 @@
   });
   function connectByLink() {
     try {
-      const raw = $('pairLink').value.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      const raw = $('pairLink').value.replace(/[\u00A0\u200B-\u200F\u2060\uFEFF]/g, '').trim();
       let link;
       try {
         if (raw.startsWith('#')) {
           link = new URL(raw, location.href);
         } else if (/^https?:\/\//i.test(raw)) {
           link = new URL(raw);
-        } else if (/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):\d+(?:\/|\?|#|$)/.test(raw)) {
+        } else if (/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d+)?(?:\/|\?|#|$)/.test(raw) && (raw.includes(':') || raw.includes('#'))) {
           link = new URL('http://' + raw);
         } else {
           throw new Error('invalid');
@@ -564,7 +578,7 @@
   $('pairConnect').addEventListener('click', connectByLink);
   $('pairLink').addEventListener('keydown', event => {if (event.key === 'Enter' && !$('pairConnect').disabled) connectByLink();});
   $('forget').addEventListener('click', async () => {
-    if (pendingControl || soundBusy || pairingBusy || !current) return;
+    if (pendingControl || reconcilingControl || soundBusy || pairingBusy || !current) return;
     const controller = new AbortController(), flight = {controller};
     pairingFlight = flight;
     pairingBusy = true;

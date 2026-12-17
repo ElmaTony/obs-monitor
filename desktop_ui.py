@@ -373,9 +373,8 @@ class ActivityDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index):
         if not self.multiline:
             return QSize(option.rect.width(), 25)
-        view_width = option.rect.width()
-        if view_width <= 0 and self.parent():
-            view_width = self.parent().viewport().width()
+        parent_viewport_width = self.parent().viewport().width() if self.parent() else 0
+        view_width = parent_viewport_width if parent_viewport_width > 0 else option.rect.width()
         text_width = max(160, view_width - 96)
         device = option.widget or self.parent()
         metrics = QFontMetrics(self._body_font, device) if device is not None else self._body_metrics
@@ -454,6 +453,13 @@ class ActivityDialog(QDialog):
             parent._finish_theme_transition()
         super().resizeEvent(event)
         self._reflow()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize:
+            widget = self._list_widget_getter()
+            if widget is not None and watched is widget.viewport():
+                QTimer.singleShot(0, self, self._reflow)
+        return super().eventFilter(watched, event)
 
 
 class ThemeOverlay(QWidget):
@@ -1130,31 +1136,45 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         shortcut.activated.connect(lambda lw=list_widget: self._copy_selected_activity(lw))
 
     def _log(self, message, level="info"):
+        if self.closed:
+            return
         stamp = f"{datetime.now():%H:%M:%S}"
         entry = (stamp, level, str(message))
         dialog_list = self._activity_dialog_list
         old_scroll = 0
         at_top = True
         if dialog_list is not None:
-            scrollbar = dialog_list.verticalScrollBar()
-            old_scroll = scrollbar.value()
-            at_top = old_scroll == 0
+            try:
+                scrollbar = dialog_list.verticalScrollBar()
+                old_scroll = scrollbar.value()
+                at_top = old_scroll == 0
+            except RuntimeError:
+                dialog_list = None
         self.activity_entries.insert(0, entry)
         if len(self.activity_entries) > MAX_ACTIVITY_ENTRIES:
             self.activity_entries.pop()
             if self.activity_list.count() >= MAX_ACTIVITY_ENTRIES:
                 self.activity_list.takeItem(self.activity_list.count() - 1)
-            if dialog_list is not None and dialog_list.count() >= MAX_ACTIVITY_ENTRIES:
-                dialog_list.takeItem(dialog_list.count() - 1)
+            if dialog_list is not None:
+                try:
+                    if dialog_list.count() >= MAX_ACTIVITY_ENTRIES:
+                        dialog_list.takeItem(dialog_list.count() - 1)
+                except RuntimeError:
+                    dialog_list = None
         self.activity_list.insertItem(0, self._make_activity_item(*entry))
         self.activity_list.scrollToTop()
         if dialog_list is not None:
-            dialog_list.insertItem(0, self._make_activity_item(*entry))
-            if at_top:
-                dialog_list.scrollToTop()
-            else:
-                row_height = max(0, dialog_list.sizeHintForRow(0))
-                dialog_list.verticalScrollBar().setValue(old_scroll + row_height)
+            try:
+                dialog_list.insertItem(0, self._make_activity_item(*entry))
+                dialog_list.doItemsLayout()
+                if at_top:
+                    dialog_list.scrollToTop()
+                else:
+                    row_height = max(0, dialog_list.sizeHintForRow(0))
+                    scrollbar = dialog_list.verticalScrollBar()
+                    scrollbar.setValue(min(scrollbar.maximum(), old_scroll + row_height))
+            except RuntimeError:
+                pass
         self._sync_activity_chrome()
 
     def clear_activity_log(self):
@@ -1197,6 +1217,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 self._activity_dialog_clear = None
 
         dialog.finished.connect(closed)
+        dialog.destroyed.connect(closed)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(12)
@@ -1251,6 +1272,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         for entry in self.activity_entries:
             full_list.addItem(self._make_activity_item(*entry))
         self._install_activity_copy_shortcut(full_list)
+        full_list.viewport().installEventFilter(dialog)
         card_layout.addWidget(full_list, 1)
 
         empty_label = self._activity_dialog_empty = text("暂无活动记录", "muted")
@@ -1467,6 +1489,9 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
     def _select_network_address(self, index):
         self._address_manually_selected = True
+        port = self.remote.port if self.remote else self.config.remote_port
+        selected = self.address_combo.currentData()
+        self._last_remote_endpoint = (selected, port) if (self.remote and selected) else None
         self._reset_copy_link_feedback()
 
     def _on_addresses_ready(self, addresses):
@@ -1526,6 +1551,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
     def apply_settings(self, candidate):
         previous = self.controller.config
+        obs_changed = any(
+            getattr(candidate, key) != getattr(previous, key)
+            for key in ("obs_host", "obs_port", "obs_password")
+        )
+        if obs_changed and self.controller.snapshot()["busy"]:
+            raise ValueError("正在确认录制操作，请等待操作完成后再修改 OBS 连接")
         remote_changed = (candidate.remote_port, candidate.remote_enabled) != (previous.remote_port, previous.remote_enabled)
         replace_remote = candidate.remote_enabled and (remote_changed or self.remote is None)
         prepared = None
@@ -1560,6 +1591,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             error = f"手机遥控启动失败：{remote_retry_error}"
             self._log(error, level="red")
             self._sync_remote_ui(error)
+        self._tick()
         return previous
 
     def _refresh_qr(self, *args):
@@ -1664,6 +1696,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 self.settings_window = None
 
         dialog.finished.connect(closed)
+        dialog.destroyed.connect(closed)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(14)
@@ -1784,6 +1817,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                     sound_enabled=self.config.sound_enabled,
                     sound_actions=self.config.sound_actions.copy(),
                     theme=self.config.theme,
+                    help_seen=self.config.help_seen,
                 )
                 previous = self.apply_settings(candidate)
             except (ValueError, OSError) as exc:
@@ -1871,6 +1905,8 @@ def main():
         window.activateWindow()
         for dialog in window.findChildren(QDialog):
             if dialog.isVisible():
+                if dialog.isMinimized():
+                    dialog.showNormal()
                 dialog.raise_()
                 dialog.activateWindow()
 

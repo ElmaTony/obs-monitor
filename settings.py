@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 from dataclasses import asdict, dataclass, field
@@ -14,7 +15,27 @@ from platform_support import APP_DIR, WindowsCredentialStore, detect_obs_websock
 CONFIG_PATH = APP_DIR / "config.json"
 ACTIONS = {"start": "开始录制", "stop": "结束录制", "pause": "暂停录制", "resume": "继续录制"}
 LOCAL_OBS_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+_THIS_NETWORK = ipaddress.IPv4Network("0.0.0.0/8")
 _save_lock = threading.Lock()
+
+
+def _parse_port(raw_value):
+    if isinstance(raw_value, bool):
+        return None
+    if isinstance(raw_value, int):
+        value = raw_value
+    elif isinstance(raw_value, float):
+        if not (math.isfinite(raw_value) and raw_value.is_integer()):
+            return None
+        value = int(raw_value)
+    elif isinstance(raw_value, str):
+        text_value = raw_value.strip()
+        if not re.fullmatch(r"[0-9]+", text_value):
+            return None
+        value = int(text_value)
+    else:
+        return None
+    return value if 1 <= value <= 65535 else None
 
 
 def _unwrap_ip(parsed):
@@ -60,6 +81,8 @@ def validate_obs_host(raw_host):
         unwrapped = _unwrap_ip(parsed)
         if unwrapped.is_unspecified:
             raise ValueError("0.0.0.0 / :: 是监听地址，连接本机 OBS 请填写 127.0.0.1")
+        if isinstance(unwrapped, ipaddress.IPv4Address) and unwrapped in _THIS_NETWORK:
+            raise ValueError("0.0.0.0/8 不是有效的目标地址，连接本机 OBS 请填写 127.0.0.1")
         if unwrapped.is_multicast:
             raise ValueError("OBS 地址不能使用组播地址，请填写单播 IP 或主机名")
         if unwrapped == ipaddress.IPv4Address("255.255.255.255"):
@@ -110,48 +133,42 @@ class AppConfig:
         except (OSError, ValueError):
             stored_password = ""
         result = cls(obs_host=host, obs_port=port, obs_password=stored_password or detected_password)
+        raw = None
         try:
             raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
-            return result
-        if not isinstance(raw, dict):
-            return result
-        if raw.get("theme") in ("light", "dark"):
-            result.theme = raw["theme"]
-        if isinstance(raw.get("obs_host"), str):
-            try:
-                result.obs_host = validate_obs_host(raw["obs_host"])
-            except ValueError:
-                result.obs_host = host
-        for key in ("obs_port", "remote_port"):
-            raw_value = raw.get(key, getattr(result, key))
-            if isinstance(raw_value, bool):
-                continue
-            try:
-                value = int(raw_value)
-                if 1 <= value <= 65535:
+            raw = None
+        if isinstance(raw, dict):
+            if raw.get("theme") in ("light", "dark"):
+                result.theme = raw["theme"]
+            if isinstance(raw.get("obs_host"), str):
+                try:
+                    result.obs_host = validate_obs_host(raw["obs_host"])
+                except ValueError:
+                    result.obs_host = host
+            for key in ("obs_port", "remote_port"):
+                value = _parse_port(raw.get(key, getattr(result, key)))
+                if value is not None:
                     setattr(result, key, value)
-            except (TypeError, ValueError, OverflowError):
-                pass
-        if not stored_password and (not is_local_obs_host(result.obs_host) or result.obs_port != port):
-            result.obs_password = ""
-        for key in ("remote_enabled", "sound_enabled", "alert_enabled", "help_seen"):
-            if isinstance(raw.get(key), bool):
-                setattr(result, key, raw[key])
-        if isinstance(raw.get("sound_actions"), dict):
-            for key in ACTIONS:
-                if isinstance(raw["sound_actions"].get(key), bool):
-                    result.sound_actions[key] = raw["sound_actions"][key]
-        raw_threshold = raw.get("threshold_gb", result.threshold_gb)
-        if not isinstance(raw_threshold, bool):
-            try:
-                threshold = float(raw_threshold)
-                if math.isfinite(threshold):
-                    rounded = round(threshold, 1)
-                    if 0.1 <= rounded <= 102400:
-                        result.threshold_gb = rounded
-            except (TypeError, ValueError, OverflowError):
-                pass
+            if not stored_password and (not is_local_obs_host(result.obs_host) or result.obs_port != port):
+                result.obs_password = ""
+            for key in ("remote_enabled", "sound_enabled", "alert_enabled", "help_seen"):
+                if isinstance(raw.get(key), bool):
+                    setattr(result, key, raw[key])
+            if isinstance(raw.get("sound_actions"), dict):
+                for key in ACTIONS:
+                    if isinstance(raw["sound_actions"].get(key), bool):
+                        result.sound_actions[key] = raw["sound_actions"][key]
+            raw_threshold = raw.get("threshold_gb", result.threshold_gb)
+            if not isinstance(raw_threshold, bool):
+                try:
+                    threshold = float(raw_threshold)
+                    if math.isfinite(threshold):
+                        rounded = round(threshold, 1)
+                        if 0.1 <= rounded <= 102400:
+                            result.threshold_gb = rounded
+                except (TypeError, ValueError, OverflowError):
+                    pass
         if result.remote_enabled and result.obs_port == result.remote_port and is_local_obs_host(result.obs_host):
             result.remote_port = 8765 if result.remote_port != 8765 else 8766
         return result

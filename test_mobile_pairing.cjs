@@ -339,6 +339,36 @@ async function zeroWidthCharactersInPastedPairingLinkAreCleaned() {
   assert.equal(h.ids.pairing.hidden, true);
 }
 
+async function requirePairingClearsPreviousSessionDashboardData() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  await h.initial();
+  assert.equal(h.ids.clock.textContent, '00:01:23');
+  assert.equal(h.ids.size.textContent, '1.00 MB');
+  assert.equal(h.ids.sound.checked, true);
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), {message: '配对已重置'}, 401);
+  assert.equal(h.ids.pairing.hidden, false);
+  assert.equal(h.ids.clock.textContent, '00:00:00');
+  assert.equal(h.ids.clockLabel.textContent, '录制时长');
+  assert.equal(h.ids.size.textContent, '—');
+  assert.equal(h.ids.exactSize.textContent, '尚未收到 OBS 数据');
+  assert.equal(h.ids.limit.textContent, '');
+  assert.equal(h.ids.fill.style.width, '0%');
+  assert.equal(h.ids.sound.checked, false);
+}
+
+async function dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks() {
+  const h = harness(false, {hash: '#token=非法!'});
+  assert.equal(h.location.hash, '');
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  h.ids.pairLink.value = `\u00A0pc:8765/#token=${savedToken}\u2060`;
+  h.ids.pairConnect.listeners.click();
+  const req = h.pending('/api/status');
+  assert.equal(req.options.headers['X-OBS-Token'], savedToken);
+  await h.respond(req, state());
+  assert.equal(h.ids.pairing.hidden, true);
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -355,7 +385,8 @@ async function zeroWidthCharactersInPastedPairingLinkAreCleaned() {
     enterKeyInPairingInputSubmitsLink,unauthorizedControlTransitionsToPairingWithoutDuplicateToast,
     schemelessForeignHostPortIsRejectedWithoutSendingToken,failedPairingConnectDoesNotShowDuplicateRetryButton,
     restrictedWebviewHistoryFailureDoesNotBreakPairing,schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken,
-    pairingRequiredUpdatesHintAndCommandState,zeroWidthCharactersInPastedPairingLinkAreCleaned];
+    pairingRequiredUpdatesHintAndCommandState,zeroWidthCharactersInPastedPairingLinkAreCleaned,
+    requirePairingClearsPreviousSessionDashboardData,dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

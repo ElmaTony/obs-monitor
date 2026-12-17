@@ -66,7 +66,9 @@ class OBSWebSocketClient:
                         code = struct.unpack("!H", raw_data[:2])[0]
                         if code == 4009:
                             raise OBSRequestError("OBS 认证失败，请检查密码")
-                        if code in (4006, 4007, 4010, 4011):
+                        if code == 4008:
+                            raise OBSRequestError("OBS WebSocket 协议版本不兼容（错误码 4008），请更新 OBS Studio 或本软件")
+                        if code in (4002, 4003, 4004, 4005, 4006, 4007, 4010, 4011):
                             raise OBSRequestError(f"OBS WebSocket 握手被拒绝（错误码 {code}）")
                     raise ConnectionError("OBS 连接已断开")
                 if opcode == websocket.ABNF.OPCODE_TEXT:
@@ -79,6 +81,10 @@ class OBSWebSocketClient:
                 raw = ws.recv()
         except websocket.WebSocketException as exc:
             _raise_ws_error(exc)
+        except TimeoutError as exc:
+            raise TimeoutError("OBS 响应超时") from exc
+        except OSError as exc:
+            raise ConnectionError("OBS 连接已断开") from exc
         except UnicodeDecodeError as exc:
             raise ConnectionError("OBS 返回了无法解析的消息") from exc
         if raw is None or raw == "" or raw == b"":
@@ -116,7 +122,7 @@ class OBSWebSocketClient:
             data = {"rpcVersion": 1, "eventSubscriptions": 0}
             hello_data = hello.get("d") if isinstance(hello.get("d"), dict) else {}
             auth = hello_data.get("authentication")
-            if auth:
+            if auth is not None:
                 if (
                     not isinstance(auth, dict)
                     or not isinstance(auth.get("salt"), str)
@@ -132,6 +138,10 @@ class OBSWebSocketClient:
                 ws.send(json.dumps({"op": 1, "d": data}))
             except websocket.WebSocketException as exc:
                 _raise_ws_error(exc)
+            except TimeoutError as exc:
+                raise TimeoutError("OBS 响应超时") from exc
+            except OSError as exc:
+                raise ConnectionError("OBS 连接已断开") from exc
             identified = self._recv_json(ws=ws, handshake=True)
             if identified.get("op") != 2:
                 raise OBSRequestError("OBS 认证失败，请检查密码")
@@ -152,6 +162,10 @@ class OBSWebSocketClient:
             ws.send(json.dumps({"op": 6, "d": data}))
         except websocket.WebSocketException as exc:
             _raise_ws_error(exc)
+        except TimeoutError as exc:
+            raise TimeoutError("OBS 响应超时") from exc
+        except OSError as exc:
+            raise ConnectionError("OBS 连接已断开") from exc
         deadline = time.monotonic() + self.timeout
         has_settimeout = hasattr(ws, "settimeout")
         try:
@@ -375,6 +389,8 @@ class OBSController:
                 future.set_exception(ValueError("未知操作"))
             elif self._stop.is_set() or self._reconnect.is_set() or not self._state["connected"]:
                 future.set_exception(ConnectionError("OBS 尚未连接，请先在电脑上检查连接设置"))
+            elif self._reconfiguring:
+                future.set_exception(ConnectionError("OBS 连接设置正在更新，请稍后重试"))
             else:
                 try:
                     self._commands.put_nowait((action, future, time.monotonic()))
@@ -457,23 +473,24 @@ class OBSController:
                         and self._state["bytes"] < int(candidate.threshold_gb * 1024**3)
                     ):
                         self._alerted = False
-                    if changed:
-                        self._reconnect.set()
-                        self._last_error = ""
-                        self._state.update(connected=False, message="正在重新连接 OBS…")
-                        if (candidate.obs_host, candidate.obs_port) != (previous.obs_host, previous.obs_port):
-                            self._last_observed = self._sampled_at = None
-                            self._alerted = False
-                            self._state.update(active=False, paused=False, bytes=0, duration_ms=0, last_file="")
-                        self._fail_pending("OBS 连接设置已更改，旧操作已取消，请确认新连接的状态")
-                        old_client = self._client
-                        self._wake.set()
-                    elif not self._state["connected"] and not self._state["busy"]:
-                        self._reconnect.set()
-                        self._last_error = ""
-                        self._state["message"] = "正在重新连接 OBS…"
-                        old_client = self._client
-                        self._wake.set()
+                    if not self._stop.is_set():
+                        if changed:
+                            self._reconnect.set()
+                            self._last_error = ""
+                            self._state.update(connected=False, message="正在重新连接 OBS…")
+                            if (candidate.obs_host, candidate.obs_port) != (previous.obs_host, previous.obs_port):
+                                self._last_observed = self._sampled_at = None
+                                self._alerted = False
+                                self._state.update(active=False, paused=False, bytes=0, duration_ms=0, last_file="")
+                            self._fail_pending("OBS 连接设置已更改，旧操作已取消，请确认新连接的状态")
+                            old_client = self._client
+                            self._wake.set()
+                        elif not self._state["connected"] and not self._state["busy"]:
+                            self._reconnect.set()
+                            self._last_error = ""
+                            self._state["message"] = "正在重新连接 OBS…"
+                            old_client = self._client
+                            self._wake.set()
             finally:
                 if changed:
                     with self._lock:
@@ -503,6 +520,8 @@ class OBSController:
             elif current["active"] and current["paused"] != previous["paused"]:
                 action = "pause" if current["paused"] else "resume"
         display = dict(current)
+        if new_session:
+            display["last_file"] = ""
         if not current["active"] and previous and previous["active"]:
             display["bytes"] = max(current["bytes"], previous["bytes"])
             display["duration_ms"] = max(current["duration_ms"], previous["duration_ms"])
@@ -582,26 +601,37 @@ class OBSController:
             flip_deadline = time.monotonic() + max(self.confirmation_timeout, self._drain_seconds)
             base_deadline = flip_deadline + self._settle_seconds
             confirmed_since = None
+            seen_confirmed = False
+            deferred_events = []
+            completed_early = False
             while not self._stop.is_set() and not self._reconnect.is_set():
                 data = self._client.get_record_status()
                 with self._lock:
                     if self._stop.is_set() or self._reconnect.is_set():
                         raise OBSRequestError("软件已关闭或连接已重置，操作结果未确认")
                     pending_events, observed_action = self._observe_locked(data, notify=False)
+                    aborted_by_stop = False
                     if action in ("pause", "resume") and not self._state["active"]:
                         if observed_action == "stop":
                             pending_events.insert(0, ("action", "stop"))
                         aborted_by_stop = True
-                    else:
-                        aborted_by_stop = False
+                    elif action == "start" and self._state["active"] and observed_action in ("pause", "resume"):
+                        deferred_events.append(("action", observed_action))
+                    elif action == "stop" and seen_confirmed and self._state["active"] and observed_action == "start":
+                        deferred_events.append(("action", "start"))
+                        completed_early = True
                     state = self.snapshot()
                 for kind, payload in pending_events:
                     self.on_event(kind, payload)
                 if aborted_by_stop:
                     raise OBSRequestError(f"OBS 录制已结束，无法{LABELS[action]}")
+                if completed_early:
+                    break
                 confirmed = {"start": state["active"], "stop": not state["active"],
                              "pause": state["active"] and state["paused"],
                              "resume": state["active"] and not state["paused"]}[action]
+                if confirmed:
+                    seen_confirmed = True
                 now = time.monotonic()
                 if not confirmed:
                     confirmed_since = None
@@ -627,14 +657,16 @@ class OBSController:
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
                 final_state = self.snapshot()
-            self.on_event("action", action)
             future.set_result({"ok": True, "message": LABELS[action] + "成功", "state": final_state})
+            self.on_event("action", action)
+            for kind, payload in deferred_events:
+                self.on_event(kind, payload)
         except OBSRequestError as exc:
             with self._lock:
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
-            self.on_event("error", str(exc))
             future.set_exception(exc)
+            self.on_event("error", str(exc))
         except Exception as exc:
             with self._lock:
                 self._drain_seconds = 0.0
@@ -661,12 +693,16 @@ class OBSController:
                 future.set_exception(ConnectionError(message))
 
     def _run(self):
+        auth_backoff = 0.0
         while not self._stop.is_set():
             client = None
+            retry_delay = 2.0
             try:
                 with self._lock:
                     if self._stop.is_set():
                         break
+                    if self._reconnect.is_set():
+                        auth_backoff = 0.0
                     self._reconnect.clear()
                     config = self.config
                     client = self.client_factory(config.obs_host, config.obs_port, config.obs_password)
@@ -682,6 +718,7 @@ class OBSController:
                     self._settle_seconds = min(30.0, max(0.2, 3 * frame_interval))
                     initial_events, _ = self._observe_locked(data)
                     self._last_error = ""
+                    auth_backoff = 0.0
                 for kind, payload in initial_events:
                     self.on_event(kind, payload)
                 self.on_event("log", "OBS 已连接")
@@ -718,6 +755,7 @@ class OBSController:
                     if intentional:
                         self._state.update(connected=False, busy=False)
                         emit_error = False
+                        auth_backoff = 0.0
                     else:
                         status_message = (
                             f"未连接 OBS · {exc}"
@@ -728,6 +766,11 @@ class OBSController:
                         emit_error = message != self._last_error
                         if emit_error:
                             self._last_error = message
+                        if isinstance(exc, OBSRequestError):
+                            auth_backoff = 4.0 if auth_backoff <= 0 else min(15.0, auth_backoff * 2)
+                            retry_delay = auth_backoff
+                        else:
+                            auth_backoff = 0.0
                 self._fail_pending("OBS 连接已断开，操作未执行")
                 if emit_error:
                     self.on_event("error", message)
@@ -740,5 +783,5 @@ class OBSController:
                     client.close()
                 self._fail_pending("OBS 连接已重置，请查看当前状态后重新操作")
             if not self._stop.is_set() and not self._reconnect.is_set():
-                self._wake.wait(2)
+                self._wake.wait(retry_delay)
                 self._wake.clear()

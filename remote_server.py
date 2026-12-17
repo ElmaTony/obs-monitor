@@ -26,6 +26,7 @@ class RemoteStoppedError(RuntimeError):
 class _RemoteHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = sys.platform != "win32"
     block_on_close = False
+    request_queue_size = 16
 
     def __init__(self, server_address, RequestHandlerClass):
         self._concurrency_slots = threading.BoundedSemaphore(32)
@@ -51,6 +52,24 @@ class _RemoteHTTPServer(ThreadingHTTPServer):
         pass
 
 
+def _has_valid_explicit_port(netloc: str) -> bool:
+    if netloc.startswith("["):
+        end = netloc.find("]")
+        if end < 0:
+            return False
+        rest = netloc[end + 1 :]
+        if not rest:
+            return True
+        if not rest.startswith(":"):
+            return False
+        port_text = rest[1:]
+    elif ":" in netloc:
+        _, port_text = netloc.rsplit(":", 1)
+    else:
+        return True
+    return bool(port_text) and port_text.isascii() and port_text.isdigit() and not port_text.startswith("0")
+
+
 def _same_origin(origin, host_header):
     if not origin or not host_header:
         return False
@@ -61,6 +80,8 @@ def _same_origin(origin, host_header):
     try:
         parsed_origin = urlsplit(origin)
         parsed_host = urlsplit("http://" + host_header)
+        if not _has_valid_explicit_port(parsed_origin.netloc) or not _has_valid_explicit_port(parsed_host.netloc):
+            return False
         raw_origin_port = parsed_origin.port
         raw_host_port = parsed_host.port
         origin_port = 80 if raw_origin_port is None else raw_origin_port
@@ -89,8 +110,9 @@ def _public_state(state):
     return {key: value for key, value in state.items() if key != "last_file"}
 
 
-# VPN benchmark addresses (198.18/15) are not reachable from a phone's Wi-Fi.
+# VPN benchmark addresses (198.18/15) and RFC 1122 "this network" (0/8) are not reachable from a phone's Wi-Fi.
 _BENCHMARK_NETWORK = ipaddress.ip_network("198.18.0.0/15")
+_THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
 _RFC1918_NETWORKS = (
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
@@ -108,7 +130,8 @@ def _parse_usable_lan_ipv4(ip):
     except ValueError:
         return None
     if (parsed.is_loopback or parsed.is_link_local or parsed.is_unspecified
-            or parsed.is_multicast or parsed.is_reserved or parsed in _BENCHMARK_NETWORK):
+            or parsed.is_multicast or parsed.is_reserved or parsed in _BENCHMARK_NETWORK
+            or parsed in _THIS_NETWORK):
         return None
     return parsed
 
@@ -242,7 +265,11 @@ class RemoteServer:
                 if origins and (len(origins) != 1 or len(hosts) != 1 or not _same_origin(origins[0], hosts[0])):
                     self.send_payload(403, {"ok": False, "message": "请求来源无效"}, head_only=head_only)
                     return False
-                provided = self.headers.get("X-OBS-Token", "")
+                token_headers = self.headers.get_all("X-OBS-Token") or ()
+                if len(token_headers) > 1:
+                    self.send_payload(400, {"ok": False, "message": "请求格式无效"}, head_only=head_only)
+                    return False
+                provided = token_headers[0] if token_headers else ""
                 pairing_cookies = []
                 for header_value in self.headers.get_all("Cookie") or ():
                     for part in header_value.split(";"):
@@ -294,7 +321,12 @@ class RemoteServer:
                 if self.headers.get("Transfer-Encoding") is not None:
                     self.send_payload(400, {"ok": False, "message": "请求格式无效"})
                     return
-                ctype = self.headers.get("Content-Type", "").split(";", 1)[0].strip().casefold()
+                ctypes = self.headers.get_all("Content-Type") or ()
+                if len(ctypes) > 1:
+                    self.send_payload(400, {"ok": False, "message": "请求格式无效"})
+                    return
+                raw_ctype = ctypes[0] if ctypes else ""
+                ctype = raw_ctype.split(";", 1)[0].strip().casefold()
                 if (ctype and ctype != "application/json") or (not ctype and not getattr(self, "_used_header_token", False)):
                     self.send_payload(400, {"ok": False, "message": "请求格式无效"})
                     return
@@ -370,9 +402,11 @@ class RemoteServer:
                             self.send_payload(200, payload)
 
                     started = time.monotonic()
+                    timeout_budget = owner.controller.control_timeout
                     while True:
+                        timeout_budget = max(timeout_budget, owner.controller.control_timeout)
                         try:
-                            remaining = owner.controller.control_timeout - (time.monotonic() - started)
+                            remaining = timeout_budget - (time.monotonic() - started)
                             result = future.result(timeout=max(0, min(0.25, remaining)))
                         except FutureTimeout:
                             if future.done():
@@ -387,8 +421,10 @@ class RemoteServer:
                                 self.send_payload(401, {"ok": False, "message": "配对已重置，请使用电脑中的新链接重新连接"})
                                 break
                             # The controller refreshes the frame rate after dispatch.
-                            # Extend the wait if that changes its confirmation budget.
-                            if time.monotonic() - started < owner.controller.control_timeout:
+                            # Keep the timeout budget monotonic so settling completion
+                            # never shrinks the remaining wait mid-flight.
+                            timeout_budget = max(timeout_budget, owner.controller.control_timeout)
+                            if time.monotonic() - started < timeout_budget:
                                 continue
                             cancelled = future.cancel()
                             if not cancelled and future.done():

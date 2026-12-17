@@ -1,4 +1,5 @@
 import json
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -352,6 +353,26 @@ class PersistentBrowserPairingTests(unittest.TestCase):
                 self.request("/api/control", token=True, data={"action": "start"})
             self.assertEqual(error.exception.code, 409)
             self.assertEqual(json.loads(error.exception.read().decode())["message"], "操作已取消，请稍后重试")
+
+    def test_remote_control_monotonic_budget_survives_controller_timeout_drop_at_settling_end(self):
+        from concurrent.futures import Future
+        from unittest.mock import PropertyMock
+        snapshot = self.controller.snapshot()
+        pending = Future()
+        budgets = iter([1.2, 1.2, 0.02, 0.02, 0.02])
+        def release_later():
+            time.sleep(0.35)
+            pending.set_result({"ok": True, "message": "结束录制成功", "state": snapshot})
+        worker = threading.Thread(target=release_later)
+        worker.start()
+        try:
+            with patch.object(type(self.controller), "control_timeout", new_callable=PropertyMock, side_effect=lambda: next(budgets, 0.02)), \
+                 patch.object(self.controller, "submit", return_value=pending):
+                with self.request("/api/control", token=True, data={"action": "stop"}) as response:
+                    payload = json.load(response)
+                    self.assertTrue(payload["ok"])
+        finally:
+            worker.join(2)
 
 
 class SingleInstanceTests(unittest.TestCase):
