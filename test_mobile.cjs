@@ -20,7 +20,7 @@ const requests = [];
 const meta = {};
 const context = vm.createContext({
   document:{getElementById:id=>ids[id],documentElement:{dataset:{}},querySelector:()=>meta,querySelectorAll:()=>buttons,addEventListener(){}},
-  window:{addEventListener(){}},performance:{now:()=>0},setInterval:()=>1,
+  window:{addEventListener(){}},performance:{now:()=>0},Date:class extends Date{static now(){return 0;}},setInterval:()=>1,
   localStorage:storage(local),sessionStorage:storage(session),URLSearchParams,AbortController,
   location:{hash:'',pathname:'/'},history:{replaceState(){}},setTimeout:()=>1,clearTimeout(){},
   fetch:async(url,options)=>{
