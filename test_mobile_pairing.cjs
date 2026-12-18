@@ -369,6 +369,45 @@ async function dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks() {
   assert.equal(h.ids.pairing.hidden, true);
 }
 
+async function hashchangeWithNewTokenReconnectsAutomatically() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '配对已重置'}, 401);
+  assert.equal(h.ids.pairing.hidden, false);
+  h.location.hash = '#token=非法!';
+  h.events.hashchange();
+  assert.equal(h.location.hash, '');
+  const replacement = 'F'.repeat(43);
+  h.location.hash = '#token=' + replacement;
+  h.events.hashchange();
+  const req = h.pending('/api/status');
+  assert.ok(req);
+  assert.equal(req.options.headers['X-OBS-Token'], replacement);
+  await h.respond(req, state(2));
+  assert.equal(h.ids.pairing.hidden, true);
+  assert.equal(h.local.get('obs-token'), replacement);
+  assert.equal(h.button('pause').disabled, false);
+}
+
+async function imeComposingEnterDoesNotSubmitPairingLink() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  h.ids.pairLink.value = 'http://pc:8765/#token=' + savedToken;
+  const before = h.requests.length;
+  h.ids.pairLink.listeners.keydown({key: 'Enter', isComposing: true});
+  assert.equal(h.requests.length, before);
+}
+
+async function forgetShowsPendingTextAndSurfacesServerError() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  await h.initial();
+  const forget = h.ids.forget.listeners.click();
+  assert.equal(h.ids.forget.textContent, '正在解除…');
+  await h.respond(h.pending('/api/unpair'), {message: '电脑正在重启服务'}, 503);
+  await forget;
+  assert.equal(h.ids.forget.textContent, '忘记此设备');
+  assert.equal(h.ids.toast.textContent, '电脑正在重启服务');
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -386,7 +425,9 @@ async function dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks() {
     schemelessForeignHostPortIsRejectedWithoutSendingToken,failedPairingConnectDoesNotShowDuplicateRetryButton,
     restrictedWebviewHistoryFailureDoesNotBreakPairing,schemelessIpv6ForeignLinkIsRejectedWithoutSendingToken,
     pairingRequiredUpdatesHintAndCommandState,zeroWidthCharactersInPastedPairingLinkAreCleaned,
-    requirePairingClearsPreviousSessionDashboardData,dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks];
+    requirePairingClearsPreviousSessionDashboardData,dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks,
+    hashchangeWithNewTokenReconnectsAutomatically,imeComposingEnterDoesNotSubmitPairingLink,
+    forgetShowsPendingTextAndSurfacesServerError];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

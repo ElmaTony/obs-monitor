@@ -223,6 +223,21 @@ class RemoteServer:
             def log_message(self, *args):
                 pass  # Never log tokens, connection settings, or request payloads.
 
+            def send_error(self, code, message=None, explain=None):
+                text_map = {
+                    400: "请求格式无效",
+                    405: "不支持的请求方法",
+                    414: "请求地址过长",
+                    431: "请求头过大",
+                    501: "不支持的请求方法",
+                }
+                status = code if isinstance(code, int) and 400 <= code <= 599 else 400
+                self.send_payload(
+                    status,
+                    {"ok": False, "message": text_map.get(status, "请求无法处理")},
+                    head_only=(getattr(self, "command", None) == "HEAD"),
+                )
+
             def send_payload(self, status, payload, content_type="application/json; charset=utf-8", forget=False, head_only=False):
                 data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 try:
@@ -284,7 +299,12 @@ class RemoteServer:
                     for value in pairing_cookies
                 )
                 if not (header_match or cookie_match):
-                    self.send_payload(401, {"ok": False, "message": "此浏览器尚未配对，或电脑已重置配对。请粘贴电脑中的完整控制链接，或扫码连接。"}, head_only=head_only)
+                    self.send_payload(
+                        401,
+                        {"ok": False, "message": "此浏览器尚未配对，或电脑已重置配对。请粘贴电脑中的完整控制链接，或扫码连接。"},
+                        forget=bool(pairing_cookies),
+                        head_only=head_only,
+                    )
                     return False
                 self._pairing_token = token_at_auth
                 self._used_header_token = header_match

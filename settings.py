@@ -16,6 +16,7 @@ CONFIG_PATH = APP_DIR / "config.json"
 ACTIONS = {"start": "开始录制", "stop": "结束录制", "pause": "暂停录制", "resume": "继续录制"}
 LOCAL_OBS_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 _THIS_NETWORK = ipaddress.IPv4Network("0.0.0.0/8")
+_INVISIBLE_EDGE_CHARS = " \t\r\n\v\f\u00a0\u200b\u200c\u200d\u200e\u200f\u2060\ufeff"
 _save_lock = threading.Lock()
 
 
@@ -57,7 +58,7 @@ def is_local_obs_host(host: str) -> bool:
 
 
 def validate_obs_host(raw_host):
-    address = raw_host.strip() or "127.0.0.1"
+    address = raw_host.strip(_INVISIBLE_EDGE_CHARS) or "127.0.0.1"
     if "：" in address:
         raise ValueError("OBS 地址请只填写 IP 或主机名，端口请在下方单独填写")
     if any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in "/?#@\\%\"'<>*|" for c in address):

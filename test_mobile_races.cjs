@@ -445,6 +445,35 @@ async function lateSoundResponseDoesNotUnlockReconcilingControlOrEnableForget() 
   assert.equal(h.ids.forget.disabled, false);
 }
 
+async function offlineEventTriggersImmediatePollAndHostExpiryDisablesSound() {
+  const h = harness();
+  await h.initial();
+  assert.equal(h.ids.sound.disabled, false);
+  await h.advance(800);
+  const inFlight = h.pending('/api/status');
+  assert.ok(inFlight);
+  h.setWallClock(104000);
+  await h.advance(500);
+  assert.equal(h.ids.sound.disabled, true, 'Host expiry > 3s must disable sound toggle');
+  await h.respond(inFlight, state(2, false, {connected: false, stale: true, active: false, bytes: 0, data_age_ms: null, allowed: {start: false, pause: false, resume: false, stop: false}}));
+  assert.equal(h.ids.sound.disabled, false, 'Sound toggle remains available while desktop host responds');
+  assert.ok(h.buttons.every(b => b.disabled));
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(3, false, {active: false, allowed: {start: true, pause: false, resume: false, stop: false}}));
+  assert.equal(h.ids.hero.classList.contains('ready'), true);
+  h.events.offline();
+  assert.ok(h.pending('/api/status'));
+}
+
+async function pollLocalValidationErrorShowsExactMessageInsteadOfOfflineFallback() {
+  const h = harness();
+  const req = h.pending('/api/status');
+  req.done = true;
+  req.resolve({ok: true, status: 200, json: async () => ({bad: true})});
+  await flush();
+  assert.ok(h.ids.notice.textContent.includes('电脑返回的状态无效'));
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -462,7 +491,8 @@ if (require.main === module) (async()=>{
     soundToggleDisablesForgetAndRollsBackWhenConnectionDrops,
     staleOrDisconnectedExceedingThresholdUsesMutedProgressBarAndInitialHint,nonObjectJsonResponseDoesNotThrowTypeError,
     unknownControlResultLocksButtonsUntilStatusReconciles,dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch,
-    offlineResetsProgressBarBackgroundToMuted,lateSoundResponseDoesNotUnlockReconcilingControlOrEnableForget]) {
+    offlineResetsProgressBarBackgroundToMuted,lateSoundResponseDoesNotUnlockReconcilingControlOrEnableForget,
+    offlineEventTriggersImmediatePollAndHostExpiryDisablesSound,pollLocalValidationErrorShowsExactMessageInsteadOfOfflineFallback]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

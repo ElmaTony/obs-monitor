@@ -1682,6 +1682,13 @@ class SettingsTests(unittest.TestCase):
             (cfg_dir / "config.json").write_text(json.dumps({"server_enabled": "false", "server_port": 4456.8}), encoding="utf-8")
             self.assertEqual(platform_support.detect_obs_websocket_settings(), ("127.0.0.1", 4455, ""))
 
+    def test_validate_obs_host_strips_edge_invisible_characters_but_keeps_inner_checks(self):
+        self.assertEqual(settings.validate_obs_host("\u200b192.168.1.50\ufeff"), "192.168.1.50")
+        self.assertEqual(settings.validate_obs_host("\u00a0localhost\u2060"), "localhost")
+        for bad in ("192.168.\u200b1.50", "bad\u00a0host"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                settings.validate_obs_host(bad)
+
 
 class DesktopTests(unittest.TestCase):
     def test_occupied_remote_port_does_not_block_saving_obs_settings(self):
@@ -2532,6 +2539,148 @@ class DesktopTests(unittest.TestCase):
         self.app._log("关闭后的日志")
         self.assertEqual(len(self.app.activity_entries), before)
 
+    def test_help_window_is_non_modal_and_reusable(self):
+        from PySide6.QtCore import Qt
+        self.app.show()
+        self.qt.processEvents()
+        self.app.show_help()
+        dialog = self.app.help_window
+        self.assertIsNotNone(dialog)
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.windowModality(), Qt.WindowModality.NonModal)
+        self.assertFalse(dialog.isModal())
+        dialog.accept()
+        self.app.show_help()
+        self.assertIs(self.app.help_window, dialog)
+        self.assertTrue(dialog.isVisible())
+        dialog.accept()
+
+    def test_settings_rejects_out_of_range_or_empty_numeric_inputs_without_silent_save(self):
+        from PySide6.QtWidgets import QDoubleSpinBox, QMessageBox, QPushButton, QSpinBox
+        from desktop_ui import ChoiceCheck
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        spins = dialog.findChildren(QSpinBox)
+        obs_port_spin, remote_port_spin = spins[0], spins[1]
+        threshold_spin = dialog.findChild(QDoubleSpinBox)
+        save_btn = next(b for b in dialog.findChildren(QPushButton) if b.text() == "保存并应用")
+        checks = dialog.findChildren(ChoiceCheck)
+        remote_check = next(c for c in checks if "手机" in c.text())
+        for target, bad_text in (
+            (obs_port_spin, ""),
+            (obs_port_spin, "0"),
+            (obs_port_spin, "99999"),
+            (remote_port_spin, "99999"),
+            (threshold_spin, "0"),
+            (threshold_spin, "999999"),
+            (threshold_spin, "3.65 GB"),
+        ):
+            with self.subTest(target=target.accessibleName(), bad_text=bad_text):
+                obs_port_spin.setValue(4455)
+                remote_port_spin.setValue(8765)
+                threshold_spin.setValue(2.0)
+                target.lineEdit().setText(bad_text)
+                with patch.object(self.app, "apply_settings") as apply_mock, \
+                     patch.object(QMessageBox, "warning") as warn:
+                    save_btn.click()
+                warn.assert_called_once()
+                apply_mock.assert_not_called()
+
+        remote_port_spin.lineEdit().setText("99999")
+        remote_check.setChecked(False)
+        threshold_spin.lineEdit().setText("3.6GB")
+        saved = []
+        with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+             patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_not_called()
+        self.assertEqual(len(saved), 1)
+        self.assertFalse(saved[0].remote_enabled)
+        self.assertEqual(saved[0].threshold_gb, 3.6)
+
+    def test_number_field_returns_focus_to_spin_when_stepper_hits_limit_and_disables_text_style(self):
+        from desktop_ui import NumberField
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        dialog.show()
+        self.qt.processEvents()
+        field = dialog.findChildren(NumberField)[0]
+        spin = field.spin
+        spin.setValue(spin.minimum() + 1)
+        field.minus.setFocus()
+        self.qt.processEvents()
+        field.minus.click()
+        self.qt.processEvents()
+        self.assertEqual(spin.value(), spin.minimum())
+        self.assertFalse(field.minus.isEnabled())
+        self.assertTrue(spin.hasFocus())
+        self.assertIn("QSpinBox:disabled", self.app.styleSheet())
+
+    def test_address_combo_index_change_updates_manual_selection_and_resets_copy_feedback(self):
+        self._fake_phone_service()
+        self.app.remote.port = 8765
+        self.app._on_addresses_ready(["192.0.2.10", "192.0.2.20"])
+        self.app.copy_link()
+        self.assertEqual(self.app.copy_button.text(), "已复制")
+        self.app.address_combo.activated.emit(0)
+        self.assertEqual(self.app.copy_button.text(), "已复制")
+        self.app.address_combo.setCurrentIndex(1)
+        self.assertTrue(self.app._address_manually_selected)
+        self.assertEqual(self.app.copy_button.text(), "复制链接")
+        self.app._on_addresses_ready(["192.0.2.30", "192.0.2.20"])
+        self.assertEqual(self.app.address_combo.currentData(), "192.0.2.20")
+
+    def test_network_probe_empty_result_switches_from_discovering_to_no_lan_and_open_remote_handles_error(self):
+        self._fake_phone_service()
+        self.app._sync_remote_ui(discover=False)
+        self.assertEqual(self.app.mobile_status.text(), "等待网络")
+        self.assertEqual(self.app.address_combo.currentText(), "等待局域网地址…")
+        self.app._on_addresses_ready([])
+        self.assertEqual(self.app.mobile_status.text(), "无局域网")
+        self.assertEqual(self.app.address_combo.currentText(), "未检测到局域网地址")
+        self.assertIn("未检测到局域网", self.app.qr_label.text())
+        with patch("desktop_ui.webbrowser.open", return_value=False):
+            self.app.open_remote()
+        self.assertTrue(any("未能自动打开系统浏览器" in entry[2] for entry in self.app.activity_entries))
+        self.app.remote = None
+        self.app._sync_remote_ui("手机遥控启动失败：端口被占用", discover=False)
+        self.assertEqual(self.app.mobile_status.text(), "启动失败")
+        self.assertIn("端口被占用", self.app.qr_label.toolTip())
+
+    def test_reconnect_cooldown_prevents_rapid_clicks_and_shows_connecting_badge(self):
+        with self.app.controller._lock:
+            self.app.controller._state["message"] = "未连接 OBS · 请打开 OBS 并检查 WebSocket 设置"
+        self.app._tick()
+        self.assertEqual(self.app.connection_label.text(), "●  OBS 未连接")
+        with patch.object(self.app.controller, "reconnect") as reconnect_mock:
+            self.app.reconnect_button.click()
+            self.assertFalse(self.app.reconnect_button.isEnabled())
+            self.assertEqual(self.app.reconnect_button.text(), "重连中…")
+            self.assertEqual(self.app.connection_label.text(), "●  正在连接")
+            self.app.reconnect_obs()
+        reconnect_mock.assert_called_once()
+        self.app._clear_reconnect_cooldown()
+        self.assertTrue(self.app.reconnect_button.isEnabled())
+        self.assertEqual(self.app.reconnect_button.text(), "重连")
+
+    def test_main_activity_list_preserves_scroll_position_and_new_log_resets_dialog_copy_state(self):
+        self.app.show()
+        for idx in range(30):
+            self.app._log(f"历史记录 {idx}")
+        self.qt.processEvents()
+        sb = self.app.activity_list.verticalScrollBar()
+        self.assertGreater(sb.maximum(), 0)
+        sb.setValue(40)
+        before_value = sb.value()
+        self.app.open_activity_log()
+        self.qt.processEvents()
+        self.app._activity_dialog_copy.click()
+        self.assertEqual(self.app._activity_dialog_copy.text(), "已复制")
+        self.app._log("新增日志项")
+        self.assertGreater(sb.value(), before_value)
+        self.assertEqual(self.app._activity_dialog_copy.text(), "复制全部")
+        self.assertFalse(self.app._activity_dialog_copy_timer.isActive())
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):
@@ -3061,6 +3210,22 @@ class RemoteTests(unittest.TestCase):
                     client.sendall(raw_request.encode("ascii"))
                     self.assertIn(b"400", client.recv(4096).split(b"\r\n")[0])
         self.assertEqual(self.fake.requests, [])
+
+
+    def test_unsupported_http_method_returns_json_with_security_headers(self):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=2)
+        try:
+            conn.request("PUT", "/api/status", body=b"{}")
+            resp = conn.getresponse()
+            payload = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 501)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(resp.getheader("Cache-Control"), "no-store")
+            self.assertEqual(resp.getheader("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(resp.getheader("Connection"), "close")
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

@@ -374,6 +374,26 @@ class PersistentBrowserPairingTests(unittest.TestCase):
         finally:
             worker.join(2)
 
+    def test_revoked_cookie_401_clears_stale_httponly_cookie(self):
+        import http.client
+        with self.request(token=True):
+            pass
+        self.server.reset_pairing()
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request()
+        self.assertEqual(error.exception.code, 401)
+        self.assertIn("Max-Age=0", error.exception.headers.get("Set-Cookie", ""))
+        self.assertFalse(list(self.jar))
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=2)
+        try:
+            conn.request("GET", "/api/status")
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 401)
+            self.assertIsNone(resp.getheader("Set-Cookie"))
+        finally:
+            conn.close()
+
 
 class SingleInstanceTests(unittest.TestCase):
     def test_second_instance_activates_existing_window_and_closing_releases_name(self):

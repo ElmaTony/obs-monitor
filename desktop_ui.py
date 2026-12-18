@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import math
 import queue
+import re
 import sys
 import threading
 import webbrowser
@@ -294,8 +295,12 @@ class NumberField(QFrame):
         self._update_buttons()
 
     def _update_buttons(self):
-        self.minus.setEnabled(self.spin.value() > self.spin.minimum())
-        self.plus.setEnabled(self.spin.value() < self.spin.maximum())
+        can_dec = self.spin.value() > self.spin.minimum()
+        can_inc = self.spin.value() < self.spin.maximum()
+        if (not can_dec and self.minus.hasFocus()) or (not can_inc and self.plus.hasFocus()):
+            self.spin.setFocus()
+        self.minus.setEnabled(can_dec)
+        self.plus.setEnabled(can_inc)
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Type.Wheel and not self.spin.hasFocus():
@@ -349,10 +354,17 @@ class PasswordField(QFrame):
 
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
-            self.setProperty("focused", event.type() == QEvent.Type.FocusIn)
+            self.setProperty("focused", event.type() == QEvent.Type.FocusIn and self.isEnabled())
             self.style().unpolish(self)
             self.style().polish(self)
         return super().eventFilter(watched, event)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange and not self.isEnabled():
+            self.setProperty("focused", False)
+            self.style().unpolish(self)
+            self.style().polish(self)
 
 
 class ActivityDelegate(QStyledItemDelegate):
@@ -508,7 +520,9 @@ class MonitorApp(QMainWindow):
         self.activity_entries = []
         self._known_addresses = []
         self._address_probe_running = False
+        self._address_probed = False
         self._address_manually_selected = False
+        self._remote_error = ""
         self.addresses_ready.connect(self._on_addresses_ready)
         self._theme_animation = None
         self._theme_overlays = []
@@ -519,6 +533,10 @@ class MonitorApp(QMainWindow):
         self._copy_link_timer = QTimer(self)
         self._copy_link_timer.setSingleShot(True)
         self._copy_link_timer.timeout.connect(lambda: self.copy_button.setText("复制链接"))
+        self._reconnect_cooling = False
+        self._reconnect_timer = QTimer(self)
+        self._reconnect_timer.setSingleShot(True)
+        self._reconnect_timer.timeout.connect(self._clear_reconnect_cooldown)
         self.setWindowTitle("OBS Monitor · 录制工作台")
         self.setWindowIcon(icon("logo", "#d95a36"))
         self.setWindowFlags(
@@ -782,6 +800,7 @@ class MonitorApp(QMainWindow):
         self.address_combo = QComboBox()
         self.address_combo.setFixedHeight(30)
         self.address_combo.activated.connect(self._select_network_address)
+        self.address_combo.currentIndexChanged.connect(self._select_network_address)
         self.address_combo.currentTextChanged.connect(self._refresh_qr)
         layout.addWidget(self.address_combo)
 
@@ -965,6 +984,7 @@ QFrame[kind='numberField'] {{background:{p['surface_alt']};border:1px solid {p['
 QFrame[kind='numberField']:disabled {{background:{p['subtle']};color:{p['disabled']};}}
 QFrame[kind='numberField'][focused='true'] {{border-color:{p['accent']};}}
 QFrame[kind='numberField'] QSpinBox, QFrame[kind='numberField'] QDoubleSpinBox, QFrame[kind='numberField'] QLineEdit {{background:transparent;border:0;padding:0 5px;min-height:24px;}}
+QFrame[kind='numberField'] QSpinBox:disabled, QFrame[kind='numberField'] QDoubleSpinBox:disabled, QFrame[kind='numberField'] QLineEdit:disabled {{color:{p['disabled']};}}
 QFrame[kind='numberField'] QSpinBox::up-button, QFrame[kind='numberField'] QSpinBox::down-button,
 QFrame[kind='numberField'] QDoubleSpinBox::up-button, QFrame[kind='numberField'] QDoubleSpinBox::down-button {{width:0;height:0;border:0;}}
 QToolButton[kind='stepper'] {{background:{p['surface']};border:1px solid {p['line']};border-radius:5px;color:{p['muted']};font-family:'Segoe UI';font-size:16px;}}
@@ -1140,6 +1160,9 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             return
         stamp = f"{datetime.now():%H:%M:%S}"
         entry = (stamp, level, str(message))
+        main_sb = self.activity_list.verticalScrollBar()
+        main_old_scroll = main_sb.value()
+        main_at_top = main_old_scroll == 0
         dialog_list = self._activity_dialog_list
         old_scroll = 0
         at_top = True
@@ -1162,7 +1185,11 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 except RuntimeError:
                     dialog_list = None
         self.activity_list.insertItem(0, self._make_activity_item(*entry))
-        self.activity_list.scrollToTop()
+        if main_at_top:
+            self.activity_list.scrollToTop()
+        else:
+            main_row_height = max(1, self.activity_list.sizeHintForRow(0))
+            main_sb.setValue(min(main_sb.maximum(), main_old_scroll + main_row_height))
         if dialog_list is not None:
             try:
                 dialog_list.insertItem(0, self._make_activity_item(*entry))
@@ -1175,17 +1202,38 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                     scrollbar.setValue(min(scrollbar.maximum(), old_scroll + row_height))
             except RuntimeError:
                 pass
+        if self._activity_dialog_copy_timer is not None:
+            try:
+                self._activity_dialog_copy_timer.stop()
+            except RuntimeError:
+                pass
+        if self._activity_dialog_copy is not None:
+            try:
+                if self._activity_dialog_copy.text() != "复制全部":
+                    self._activity_dialog_copy.setText("复制全部")
+            except RuntimeError:
+                pass
         self._sync_activity_chrome()
 
     def clear_activity_log(self):
         self.activity_entries.clear()
         self.activity_list.clear()
         if self._activity_dialog_list is not None:
-            self._activity_dialog_list.clear()
+            try:
+                self._activity_dialog_list.clear()
+            except RuntimeError:
+                pass
         if self._activity_dialog_copy_timer is not None:
-            self._activity_dialog_copy_timer.stop()
-        if self._activity_dialog_copy is not None and self._activity_dialog_copy.text() != "复制全部":
-            self._activity_dialog_copy.setText("复制全部")
+            try:
+                self._activity_dialog_copy_timer.stop()
+            except RuntimeError:
+                pass
+        if self._activity_dialog_copy is not None:
+            try:
+                if self._activity_dialog_copy.text() != "复制全部":
+                    self._activity_dialog_copy.setText("复制全部")
+            except RuntimeError:
+                pass
         self._sync_activity_chrome()
 
     def open_activity_log(self):
@@ -1314,7 +1362,19 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         state = self.controller.snapshot()
         p = self.palette_values
         live = state["connected"] and not state["stale"]
-        self._set_label_text(self.connection_label, "●  OBS 已连接" if live else "●  数据已过期" if state["connected"] else "●  OBS 未连接")
+        if live and self._reconnect_cooling:
+            self._reconnect_timer.stop()
+            self._reconnect_cooling = False
+        connecting = not live and not state["connected"] and (
+            self._reconnect_cooling or str(state["message"]).startswith("正在")
+        )
+        self._set_label_text(
+            self.connection_label,
+            "●  OBS 已连接" if live
+            else "●  数据已过期" if state["connected"]
+            else "●  正在连接" if connecting
+            else "●  OBS 未连接",
+        )
         self._set_cached_style(
             "connection",
             self.connection_label,
@@ -1375,6 +1435,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         can_reconnect = not live and not self._busy and not state["busy"]
         if self.reconnect_button.isHidden() == can_reconnect:
             self.reconnect_button.setVisible(can_reconnect)
+        reconnect_enabled = can_reconnect and not self._reconnect_cooling
+        if self.reconnect_button.isEnabled() != reconnect_enabled:
+            self.reconnect_button.setEnabled(reconnect_enabled)
+        reconnect_text = "重连中…" if self._reconnect_cooling else "重连"
+        if self.reconnect_button.text() != reconnect_text:
+            self.reconnect_button.setText(reconnect_text)
         for action, b in self.action_buttons.items():
             enabled = state["allowed"][action] and not self._busy and not state["busy"]
             if b.isEnabled() != enabled:
@@ -1401,9 +1467,18 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         except (OSError, RuntimeError) as exc:
             self._log("提示音播放失败：" + str(exc), level="red")
 
+    def _clear_reconnect_cooldown(self):
+        self._reconnect_cooling = False
+        if not self.closed:
+            self._tick()
+
     def reconnect_obs(self):
-        if self.closed or self._busy or self.controller.snapshot()["busy"]:
+        if self.closed or self._busy or self._reconnect_cooling or self.controller.snapshot()["busy"]:
             return
+        self._reconnect_cooling = True
+        self.reconnect_button.setText("重连中…")
+        self.reconnect_button.setEnabled(False)
+        self._reconnect_timer.start(1200)
         self.controller.reconnect()
         self._log("正在手动重新连接 OBS…", level="info")
         self._tick()
@@ -1448,6 +1523,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         if self.remote:
             self.remote.stop()
             self.remote = None
+        self._remote_error = ""
         error = "手机遥控已关闭"
         if self.config.remote_enabled:
             try:
@@ -1456,6 +1532,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 self._log(f"手机遥控已开启，网页端口 {remote.port}。", level="accent")
             except (OSError, ValueError) as exc:
                 error = f"手机遥控启动失败：{exc}"
+                self._remote_error = error
                 self._log(error, level="red")
         self._sync_remote_ui(error)
 
@@ -1488,22 +1565,34 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         threading.Thread(target=discover, daemon=True, name="lan-discovery").start()
 
     def _select_network_address(self, index):
+        if index < 0:
+            return
         self._address_manually_selected = True
         port = self.remote.port if self.remote else self.config.remote_port
-        selected = self.address_combo.currentData()
-        self._last_remote_endpoint = (selected, port) if (self.remote and selected) else None
-        self._reset_copy_link_feedback()
+        selected = self.address_combo.itemData(index)
+        if selected is None:
+            selected = self.address_combo.currentData()
+        endpoint = (selected, port) if (self.remote and selected) else None
+        if endpoint != self._last_remote_endpoint:
+            self._last_remote_endpoint = endpoint
+            self._reset_copy_link_feedback()
 
     def _on_addresses_ready(self, addresses):
         if self.closed:
             return
         self._address_probe_running = False
-        if addresses != self._known_addresses:
+        first_probe = not self._address_probed
+        self._address_probed = True
+        if addresses != self._known_addresses or first_probe:
             self._known_addresses = list(addresses)
             if self.remote:
                 self._sync_remote_ui(discover=False)
 
     def _sync_remote_ui(self, error="手机遥控已关闭", discover=True):
+        if self.remote:
+            self._remote_error = ""
+        elif error != "手机遥控已关闭":
+            self._remote_error = error
         selected = self.address_combo.currentData()
         port = self.remote.port if self.remote else self.config.remote_port
         previous_block = self.address_combo.blockSignals(True)
@@ -1515,7 +1604,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 for address in self._known_addresses:
                     self.address_combo.addItem(f"{address}:{port}", address)
             else:
-                self.address_combo.addItem("等待局域网地址…", None)
+                self.address_combo.addItem("未检测到局域网地址" if self._address_probed else "等待局域网地址…", None)
             if self.remote and self._address_manually_selected and selected in self._known_addresses:
                 self.address_combo.setCurrentIndex(self.address_combo.findData(selected))
             elif selected not in self._known_addresses:
@@ -1526,16 +1615,19 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         if self.remote and self._known_addresses:
             self.mobile_status.setText("已开启")
             self._refresh_qr()
+            self.qr_label.setToolTip("同一局域网下使用手机扫码即可连接")
         elif self.remote:
-            self.mobile_status.setText("等待网络")
+            self.mobile_status.setText("无局域网" if self._address_probed else "等待网络")
             self._qr_cache = (None, None)
             self.qr_label.setPixmap(QPixmap())
-            self.qr_label.setText("正在发现局域网\n请确认已连网")
+            self.qr_label.setText("未检测到局域网\n请连接 Wi-Fi 或网线" if self._address_probed else "正在发现局域网\n请确认已连网")
+            self.qr_label.setToolTip("请确认电脑已接入局域网；连网后会自动刷新二维码")
         else:
-            self.mobile_status.setText("未开启")
+            self.mobile_status.setText("启动失败" if self._remote_error else "未开启")
             self._qr_cache = (None, None)
             self.qr_label.setPixmap(QPixmap())
             self.qr_label.setText(error)
+            self.qr_label.setToolTip(error)
         can_copy = self.remote is not None and bool(self._known_addresses)
         endpoint = (self.address_combo.currentData(), port) if can_copy else None
         if endpoint != self._last_remote_endpoint:
@@ -1582,6 +1674,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             old, self.remote = self.remote, prepared
             if old:
                 old.stop()
+            self._remote_error = ""
             self._sync_remote_ui()
             if self.remote:
                 self._log(f"手机遥控已开启，网页端口 {self.remote.port}。", level="accent")
@@ -1589,6 +1682,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 self._log("手机遥控已关闭。", level="info")
         elif remote_retry_error is not None:
             error = f"手机遥控启动失败：{remote_retry_error}"
+            self._remote_error = error
             self._log(error, level="red")
             self._sync_remote_ui(error)
         self._tick()
@@ -1640,8 +1734,15 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self._copy_link_timer.start(1500)
 
     def open_remote(self):
-        if self.remote:
-            webbrowser.open(self.remote.url("127.0.0.1"))
+        if not self.remote:
+            return
+        try:
+            opened = webbrowser.open(self.remote.url("127.0.0.1"))
+        except (OSError, webbrowser.Error) as exc:
+            self._log(f"无法打开浏览器预览：{exc}", level="red")
+            return
+        if opened is False:
+            self._log("未能自动打开系统浏览器，请手动复制链接打开。", level="amber")
 
     def reset_phone_pairing(self):
         parent = self.settings_window if (self.settings_window and self.settings_window.isVisible()) else self
@@ -1800,6 +1901,22 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
         def apply():
             try:
+                raw_threshold = threshold.lineEdit().text().strip()
+                match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*[Gg][Bb]", raw_threshold)
+                if match:
+                    threshold.lineEdit().setText(f"{match.group(1)} GB")
+                if not port.hasAcceptableInput():
+                    port.setFocus()
+                    port.selectAll()
+                    raise ValueError("OBS 端口请填写 1–65535 之间的整数")
+                if remote_enabled.isChecked() and not remote_port.hasAcceptableInput():
+                    remote_port.setFocus()
+                    remote_port.selectAll()
+                    raise ValueError("手机网页端口请填写 1–65535 之间的整数")
+                if alert_enabled.isChecked() and not threshold.hasAcceptableInput():
+                    threshold.setFocus()
+                    threshold.selectAll()
+                    raise ValueError("大小提醒阈值请填写 0.1–102400 之间的数字（最多 1 位小数）")
                 port.interpretText()
                 remote_port.interpretText()
                 threshold.interpretText()
@@ -1845,12 +1962,14 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
     def show_help(self):
         if self.help_window:
             if not self.help_window.isVisible():
-                self.help_window.open()
+                self.help_window.show()
             self.help_window.raise_()
             self.help_window.activateWindow()
             return
         dialog = self.help_window = QMessageBox(self)
         dialog.setWindowTitle("使用说明")
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
+        dialog.setModal(False)
         dialog.setIcon(QMessageBox.Icon.Information)
         dialog.setText(
             "1. 打开 OBS，启用「工具 → WebSocket 服务器设置」。\n\n"
@@ -1863,7 +1982,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
         dialog.button(QMessageBox.StandardButton.Ok).setText("知道了")
         dialog.finished.connect(lambda *_: self._finish_theme_transition())
-        dialog.open()
+        dialog.show()
 
     def closeEvent(self, event):
         if not self.closed:
@@ -1873,6 +1992,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self.timer.stop()
             self.network_timer.stop()
             self._copy_link_timer.stop()
+            self._reconnect_timer.stop()
             for dialog in self.findChildren(QDialog):
                 self._clear_window_title_cache(dialog)
                 dialog.close()
