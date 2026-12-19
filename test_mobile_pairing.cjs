@@ -421,6 +421,44 @@ async function editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice(
   assert.equal(h.ids.notice.textContent, '');
 }
 
+async function hashchangeDisablesConnectButtonAndValidationMarksAriaInvalid() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  h.ids.pairLink.value = 'not-a-valid-link';
+  h.ids.pairConnect.listeners.click();
+  assert.equal(h.ids.pairLink.attributes['aria-invalid'], 'true');
+  h.ids.pairLink.listeners.input();
+  assert.equal(h.ids.pairLink.attributes['aria-invalid'], 'false');
+  h.ids.pairLink.value = 'not-a-valid-link';
+  h.ids.pairConnect.listeners.click();
+  assert.equal(h.ids.pairLink.attributes['aria-invalid'], 'true');
+  const replacement = 'G'.repeat(43);
+  h.location.hash = '#token=' + replacement;
+  h.events.hashchange();
+  assert.equal(h.ids.pairConnect.disabled, true);
+  assert.equal(h.ids.pairConnect.textContent, '正在连接…');
+  assert.equal(h.ids.pairLink.attributes['aria-invalid'], 'false');
+  await h.respond(h.pending('/api/status'), state(2));
+  assert.equal(h.ids.pairing.hidden, true);
+  assert.equal(h.ids.pairConnect.disabled, false);
+}
+
+async function themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned() {
+  const h = harness(false, {hash: ''});
+  assert.equal(h.ids.theme.attributes['aria-pressed'], 'false');
+  h.ids.theme.listeners.click();
+  assert.equal(h.document.documentElement.dataset.theme, 'dark');
+  assert.equal(h.ids.theme.attributes['aria-pressed'], 'true');
+  assert.equal(h.ids.theme.attributes['aria-label'], '切换到浅色主题');
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  h.ids.pairLink.value = `\u3000http://pc:8765/#token=${savedToken}\u3000`;
+  h.ids.pairConnect.listeners.click();
+  const req = h.pending('/api/status');
+  assert.equal(req.options.headers['X-OBS-Token'], savedToken);
+  await h.respond(req, state(1));
+  assert.equal(h.ids.pairing.hidden, true);
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -441,7 +479,9 @@ async function editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice(
     requirePairingClearsPreviousSessionDashboardData,dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks,
     hashchangeWithNewTokenReconnectsAutomatically,imeComposingEnterDoesNotSubmitPairingLink,
     forgetShowsPendingTextAndSurfacesServerError,
-    editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice];
+    editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice,
+    hashchangeDisablesConnectButtonAndValidationMarksAriaInvalid,
+    themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

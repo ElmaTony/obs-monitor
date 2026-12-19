@@ -1696,6 +1696,16 @@ class SettingsTests(unittest.TestCase):
             (cfg_dir / "config.json").write_text(json.dumps({"server_enabled": "false", "server_port": 4456.8}), encoding="utf-8")
             self.assertEqual(platform_support.detect_obs_websocket_settings(), ("127.0.0.1", 4455, ""))
 
+    def test_load_rejects_out_of_range_threshold_before_rounding(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(settings, "CONFIG_PATH", Path(tmp) / "config.json"), \
+             patch.object(settings, "detect_obs_websocket_settings", return_value=("127.0.0.1", 4455, "")), \
+             patch.object(settings, "WindowsCredentialStore") as store:
+            store.return_value.read.return_value = ""
+            for bad_value in (0.05, 0.09, 102400.04):
+                with self.subTest(bad_value=bad_value):
+                    settings.CONFIG_PATH.write_text(json.dumps({"threshold_gb": bad_value}), encoding="utf-8")
+                    self.assertEqual(settings.AppConfig.load().threshold_gb, 2.0)
+
     def test_validate_obs_host_strips_edge_invisible_characters_but_keeps_inner_checks(self):
         self.assertEqual(settings.validate_obs_host("\u200b192.168.1.50\ufeff"), "192.168.1.50")
         self.assertEqual(settings.validate_obs_host("\u00a0localhost\u2060"), "localhost")
@@ -2796,6 +2806,57 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(self.app._activity_dialog_list.isHidden())
         self.assertEqual(self.app._activity_dialog_list.count(), 1)
         self.assertEqual(self.app._activity_dialog_count.text(), "共 1 条记录")
+
+    def test_select_network_address_ignores_placeholder_and_footer_shows_remote_error(self):
+        self._fake_phone_service()
+        self.app._known_addresses = []
+        self.app._sync_remote_ui(discover=False)
+        self.app._select_network_address(0)
+        self.assertFalse(self.app._address_manually_selected)
+        self.app.remote = None
+        self.app._remote_error = "手机遥控启动失败：端口被占用"
+        self.app.controller._observe({"outputActive": False, "outputBytes": 0})
+        self.app._tick()
+        self.assertIn("启动失败", self.app.status_bar.text())
+
+    def test_settings_accepts_unitless_threshold_and_padded_port_without_weakening_validation(self):
+        from PySide6.QtWidgets import QDoubleSpinBox, QMessageBox, QPushButton, QSpinBox
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        obs_port_spin = dialog.findChildren(QSpinBox)[0]
+        threshold_spin = dialog.findChild(QDoubleSpinBox)
+        save_btn = next(b for b in dialog.findChildren(QPushButton) if b.text() == "保存并应用")
+        obs_port_spin.lineEdit().setText("\u200b 4466 \u3000")
+        threshold_spin.lineEdit().setText(" 3.5 ")
+        saved = []
+        with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+             patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_not_called()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].obs_port, 4466)
+        self.assertEqual(saved[0].threshold_gb, 3.5)
+
+    def test_dialogs_inherit_ambient_state_and_noise_tile_caches_pixmap(self):
+        from PySide6.QtGui import QPixmap
+        from desktop_ui import SegmentedThemeBar, _noise_tile
+        self.app.show()
+        self.app.controller._observe({"outputActive": True, "outputBytes": 100})
+        self.app._ambient_phase = 1.25
+        self.app._tick()
+        self.app.open_settings()
+        self.app.open_activity_log()
+        self.qt.processEvents()
+        self.assertEqual(self.app.settings_window.backdrop._state_mode, "live")
+        self.assertAlmostEqual(self.app.settings_window.backdrop._phase, 1.25, places=2)
+        self.assertEqual(self.app.activity_window.backdrop._state_mode, "live")
+        self.assertGreaterEqual(SegmentedThemeBar.SLOT_WIDTH, 62)
+        self.assertIsInstance(_noise_tile(3), QPixmap)
+        self.assertIs(_noise_tile(3), _noise_tile(3))
+        for idx in range(4):
+            self.app._log(f"测试活动 {idx}")
+        self.qt.processEvents()
+        self.assertEqual(self.app.activity_list.verticalScrollBar().maximum(), 0)
 
     def test_glass_backdrop_and_segmented_controls_sync_theme(self):
         from desktop_ui import GlassCard, PALETTES

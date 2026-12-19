@@ -164,7 +164,7 @@ class AppConfig:
             if not isinstance(raw_threshold, bool):
                 try:
                     threshold = float(raw_threshold)
-                    if math.isfinite(threshold):
+                    if math.isfinite(threshold) and 0.1 <= threshold <= 102400:
                         rounded = round(threshold, 1)
                         if 0.1 <= rounded <= 102400:
                             result.threshold_gb = rounded

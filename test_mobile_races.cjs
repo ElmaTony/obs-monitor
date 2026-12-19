@@ -493,6 +493,45 @@ async function pendingActionHighlightsClickedButtonAndSoundRollsBackWhenHostExpi
   assert.equal(h.requests.filter(r => r.url === '/api/sound').length, 0);
 }
 
+async function uncertainHttpStatusLocksControlsUntilStatusReconciles() {
+  for (const statusCode of [408, 502, 503]) {
+    const h = harness();
+    await h.initial();
+    const click = h.button('pause').listeners.click();
+    await h.respond(h.pending('/api/control'), {message: 'temporary error'}, statusCode);
+    await click;
+    assert.ok(h.buttons.every(b => b.disabled), `HTTP ${statusCode} must lock controls until status reconciles`);
+    assert.equal(h.ids.commandState.textContent, '正在确认操作结果…');
+    await h.respond(h.pending('/api/status'), state(5, true));
+    assert.equal(h.button('resume').disabled, false);
+  }
+}
+
+async function ambientStateClassAndProgressGlowTrackRecordingState() {
+  const h = harness();
+  await h.respond(h.pending('/api/status'), state(1, false, {active: false, bytes: 0, allowed: {start: true, pause: false, resume: false, stop: false}}));
+  assert.equal(h.ids.ambient.classList.contains('is-ready'), true);
+  assert.equal(h.ids.ambient.classList.contains('is-live'), false);
+  assert.equal(h.ids.fill.dataset.glow, 'false');
+  assert.equal(h.ids.fill.style.color, 'transparent');
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(2, false, {active: true, bytes: 104857600}));
+  assert.equal(h.ids.ambient.classList.contains('is-live'), true);
+  assert.equal(h.ids.fill.dataset.glow, 'true');
+  assert.equal(h.ids.fill.style.color, 'var(--red)');
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(3, true, {active: true, paused: true, bytes: 104857600}));
+  assert.equal(h.ids.ambient.classList.contains('is-paused'), true);
+  assert.equal(h.ids.fill.style.color, 'var(--warning)');
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(4, true, {alert_enabled: false, bytes: 104857600}));
+  assert.equal(h.ids.fill.dataset.glow, 'false');
+  assert.equal(h.ids.fill.style.color, 'transparent');
+  vm.runInContext('offline("disconnected")', h.context);
+  assert.equal(h.ids.ambient.classList.contains('is-paused'), false);
+  assert.equal(h.ids.fill.dataset.glow, 'false');
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -512,7 +551,9 @@ if (require.main === module) (async()=>{
     unknownControlResultLocksButtonsUntilStatusReconciles,dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch,
     offlineResetsProgressBarBackgroundToMuted,lateSoundResponseDoesNotUnlockReconcilingControlOrEnableForget,
     offlineEventTriggersImmediatePollAndHostExpiryDisablesSound,pollLocalValidationErrorShowsExactMessageInsteadOfOfflineFallback,
-    pendingActionHighlightsClickedButtonAndSoundRollsBackWhenHostExpired]) {
+    pendingActionHighlightsClickedButtonAndSoundRollsBackWhenHostExpired,
+    uncertainHttpStatusLocksControlsUntilStatusReconciles,
+    ambientStateClassAndProgressGlowTrackRecordingState]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;
