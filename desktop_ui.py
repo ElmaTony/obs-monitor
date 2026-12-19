@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import math
 import queue
+import random
 import re
 import sys
 import threading
@@ -11,15 +12,16 @@ from datetime import datetime
 
 import qrcode
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal,
+    QEasingCurve, QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
+    QColor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QLinearGradient,
+    QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog,
-    QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton, QScrollArea,
+    QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox,
+    QDialog, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSpinBox, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -37,60 +39,106 @@ MAX_ACTIVITY_ENTRIES = 300
 
 PALETTES = {
     "light": dict(
-        bg="#f5f1ea",
+        bg="#f2ede6",
+        bg_deep="#e7dfd4",
         surface="#fffdf9",
-        surface_alt="#faf6ef",
-        subtle="#eae4d9",
-        line="#e3dcd0",
-        line_strong="#cfc5b4",
-        text="#1f1b18",
-        text_secondary="#4a433d",
-        muted="#7c7268",
-        primary="#d95a36",
-        primary_hover="#c44d2b",
+        surface_alt="#f7f2eb",
+        subtle="#eae2d7",
+        line="#dfd6ca",
+        line_strong="#c9beb0",
+        text="#1d1916",
+        text_secondary="#463f39",
+        muted="#73685e",
+        primary="#df5b35",
+        primary_hover="#cf4d28",
         on_primary="#ffffff",
-        primary_soft="#fcece6",
-        accent="#2e6f95",
-        soft="#e6f0f6",
-        accent_bg="#e6f0f6",
-        red="#c43d3d",
-        red_bg="#fbecec",
-        amber="#a86411",
-        amber_bg="#fbf1df",
-        disabled="#a89f95",
-        qr_bg="#fffdf9",
-        qr_fg="#1f1b18",
+        primary_soft="#fceae3",
+        accent="#266fa1",
+        soft="#e4eff7",
+        accent_bg="#e4eff7",
+        red="#cf3746",
+        red_bg="#fce9ec",
+        amber="#b36b11",
+        amber_bg="#fbf0dc",
+        disabled="#9f958a",
+        qr_bg="#ffffff",
+        qr_fg="#1d1916",
+        glass_fill=(255, 253, 249, 144),
+        glass_fill_low=(255, 252, 247, 120),
+        glass_rim_top=(255, 255, 255, 244),
+        glass_rim_mid=(255, 255, 255, 104),
+        glass_rim_bottom=(128, 110, 92, 52),
+        glass_sheen_top=(255, 255, 255, 124),
+        glass_sheen_bottom=(255, 248, 240, 34),
+        glass_spot=(255, 255, 255, 118),
+        shadow_far=(48, 34, 22, 24),
+        shadow_near=(48, 34, 22, 16),
+        inset_fill=(255, 252, 247, 124),
+        inset_shadow=(78, 60, 44, 16),
+        inset_border=(112, 96, 80, 32),
+        inset_highlight=(255, 255, 255, 212),
+        orb_a=(246, 164, 132, 124),
+        orb_b=(150, 202, 240, 120),
+        orb_c=(248, 212, 162, 102),
+        orb_d=(232, 186, 174, 86),
+        orb_live=(234, 72, 92, 70),
+        orb_paused=(232, 162, 48, 64),
+        orb_ready=(66, 148, 214, 52),
+        noise_alpha=3,
     ),
     "dark": dict(
-        bg="#161514",
-        surface="#161514",
-        surface_alt="#100f0e",
-        subtle="#24221f",
-        line="#33302c",
-        line_strong="#4a4640",
-        text="#f3efe8",
-        text_secondary="#cbc5bc",
-        muted="#9a958e",
-        primary="#f07a52",
-        primary_hover="#f58d69",
-        on_primary="#1f0d06",
-        primary_soft="#3a241b",
-        accent="#7ab3e0",
-        soft="#1c2a36",
-        accent_bg="#1c2a36",
-        red="#ff4f6a",
-        red_bg="#3d1a20",
-        amber="#f0bc5e",
-        amber_bg="#3a2e19",
-        disabled="#6a655e",
-        qr_bg="#f3efe8",
-        qr_fg="#161514",
+        bg="#121110",
+        bg_deep="#0b0a09",
+        surface="#1c1a18",
+        surface_alt="#131211",
+        subtle="#272421",
+        line="#34302c",
+        line_strong="#4d4741",
+        text="#f5f1ea",
+        text_secondary="#d6cfc5",
+        muted="#a69e94",
+        primary="#f38057",
+        primary_hover="#f79470",
+        on_primary="#fff6f1",
+        primary_soft="#3c2319",
+        accent="#7ec0f2",
+        soft="#1a2c3c",
+        accent_bg="#1a2c3c",
+        red="#ff5a74",
+        red_bg="#3f1a22",
+        amber="#f3c064",
+        amber_bg="#3c2e16",
+        disabled="#6c665f",
+        qr_bg="#f5f1ea",
+        qr_fg="#121110",
+        glass_fill=(30, 27, 24, 120),
+        glass_fill_low=(26, 23, 20, 102),
+        glass_rim_top=(255, 255, 255, 88),
+        glass_rim_mid=(255, 255, 255, 28),
+        glass_rim_bottom=(255, 218, 198, 32),
+        glass_sheen_top=(255, 255, 255, 28),
+        glass_sheen_bottom=(255, 220, 200, 12),
+        glass_spot=(255, 246, 238, 34),
+        shadow_far=(0, 0, 0, 128),
+        shadow_near=(0, 0, 0, 92),
+        inset_fill=(12, 11, 10, 108),
+        inset_shadow=(0, 0, 0, 96),
+        inset_border=(255, 255, 255, 28),
+        inset_highlight=(255, 255, 255, 26),
+        orb_a=(198, 86, 48, 86),
+        orb_b=(46, 112, 180, 78),
+        orb_c=(126, 80, 58, 62),
+        orb_d=(78, 46, 52, 64),
+        orb_live=(255, 72, 102, 66),
+        orb_paused=(244, 190, 82, 54),
+        orb_ready=(110, 180, 238, 52),
+        noise_alpha=5,
     ),
 }
 
-
 _validate_obs_host = validate_obs_host
 _ICON_CACHE = {}
+_NOISE_CACHE = {}
 
 
 def _format_threshold_gb(value):
@@ -107,6 +155,125 @@ def _format_remote_bind_error(port, exc):
     return str(exc)
 
 
+def _rgba(value):
+    return QColor(*value)
+
+
+def _noise_tile(alpha):
+    cached = _NOISE_CACHE.get(alpha)
+    if cached is not None:
+        return cached
+    rng = random.Random(20261219)
+    size = 64
+    image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    for y in range(size):
+        for x in range(size):
+            shade = 255 if rng.random() > 0.5 else 0
+            strength = int(alpha * (0.45 + 0.55 * rng.random()))
+            color = QColor(shade, shade, shade, strength)
+            image.setPixelColor(x, y, color)
+    _NOISE_CACHE[alpha] = image
+    return image
+
+
+def _blur_pixmap(source, passes=3):
+    """Fast multi-stage optical Gaussian approximation using Qt's smooth scaler."""
+    if source.isNull():
+        return source
+    w, h = source.width(), source.height()
+    if w < 16 or h < 16:
+        return source
+    current = source
+    scales = (4, 8, 12) if passes >= 3 else (4, 8)
+    for divisor in scales:
+        tw = max(12, w // divisor)
+        th = max(12, h // divisor)
+        current = current.scaled(tw, th, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    # Step back smoothly for creamy frost without ring artifacts.
+    mid = current.scaled(max(24, w // 3), max(24, h // 3), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    return mid.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
+def _paint_ambient_backdrop(painter, width, height, p, phase=0.0, state_mode=None):
+    """Render warm liquid-glass ambient backdrop anchored cleanly near PALETTES[theme]['bg'] at (0,0)."""
+    base = QLinearGradient(0, 0, width, height)
+    base.setColorAt(0.0, QColor(p["bg"]))
+    base.setColorAt(1.0, QColor(p["bg_deep"]))
+    painter.fillRect(0, 0, width, height, base)
+
+    drift_x = math.sin(phase) * width * 0.045
+    drift_y = math.cos(phase * 0.85) * height * 0.040
+    drift_x2 = math.cos(phase * 0.7) * width * 0.040
+    drift_y2 = math.sin(phase * 0.9) * height * 0.036
+
+    orbs = (
+        (width * 0.24 + drift_x, height * 0.22 + drift_y, max(width, height) * 0.44, p["orb_a"]),
+        (width * 0.82 + drift_x2, height * 0.28 - drift_y2, max(width, height) * 0.46, p["orb_b"]),
+        (width * 0.22 - drift_x2, height * 0.84 - drift_y, max(width, height) * 0.42, p["orb_c"]),
+        (width * 0.80 - drift_x, height * 0.82 + drift_y2, max(width, height) * 0.40, p["orb_d"]),
+    )
+    for cx, cy, radius, rgba in orbs:
+        grad = QRadialGradient(QPointF(cx, cy), radius)
+        c0 = _rgba(rgba)
+        c1 = QColor(c0.red(), c0.green(), c0.blue(), int(c0.alpha() * 0.42))
+        c2 = QColor(c0.red(), c0.green(), c0.blue(), 0)
+        grad.setColorAt(0.0, c0)
+        grad.setColorAt(0.48, c1)
+        grad.setColorAt(1.0, c2)
+        painter.fillRect(0, 0, width, height, grad)
+
+    if state_mode in ("live", "paused", "ready"):
+        state_rgba = p["orb_" + state_mode]
+        sgrad = QRadialGradient(QPointF(width * 0.36 + drift_x * 0.5, height * 0.16), max(width, height) * 0.46)
+        sc0 = _rgba(state_rgba)
+        sgrad.setColorAt(0.0, sc0)
+        sgrad.setColorAt(0.55, QColor(sc0.red(), sc0.green(), sc0.blue(), int(sc0.alpha() * 0.32)))
+        sgrad.setColorAt(1.0, QColor(sc0.red(), sc0.green(), sc0.blue(), 0))
+        painter.fillRect(0, 0, width, height, sgrad)
+
+    # Subtle optical grain suppresses 8-bit gradient banding.
+    tile = _noise_tile(p["noise_alpha"])
+    painter.drawTiledPixmap(0, 0, width, height, QPixmap.fromImage(tile))
+
+
+def _paint_card_shadow(painter, rect, radius, p):
+    """Draw multi-stop spatial elevation shadow beneath a floating glass surface."""
+    far_c = _rgba(p["shadow_far"])
+    near_c = _rgba(p["shadow_near"])
+    for pad, dy, alpha_scale, color in (
+        (14.0, 9.0, 0.24, far_c),
+        (9.0, 6.0, 0.38, far_c),
+        (5.0, 3.5, 0.56, far_c),
+        (2.0, 1.5, 0.72, near_c),
+    ):
+        r = rect.adjusted(-pad, -pad * 0.55 + dy, pad, pad * 0.95 + dy)
+        c = QColor(color.red(), color.green(), color.blue(), int(color.alpha() * alpha_scale))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(c)
+        painter.drawRoundedRect(r, radius + pad * 0.55, radius + pad * 0.55)
+
+
+def _find_theme_owner(widget):
+    owner = widget.window()
+    if owner is not None and not hasattr(owner, "palette_values"):
+        parent = owner.parentWidget()
+        while parent is not None:
+            if hasattr(parent, "palette_values"):
+                return parent
+            parent = parent.parentWidget()
+    return owner
+
+
+def _find_backdrop(widget):
+    node = widget.parentWidget()
+    while node is not None:
+        if isinstance(node, GlassBackdrop):
+            return node
+        node = node.parentWidget()
+    return None
+
+
 def text(value, role="body"):
     result = QLabel(value)
     result.setProperty("role", role)
@@ -117,9 +284,426 @@ def text(value, role="body"):
     return result
 
 
-def card(margins=(18, 16, 18, 16), spacing=10):
-    frame = QFrame()
-    frame.setProperty("kind", "card")
+class GlassBackdrop(QWidget):
+    """Living ambient canvas that supplies blurred refractive backing and casts glass shadows."""
+
+    def __init__(self, theme_owner_getter, parent=None, object_name="workspace"):
+        super().__init__(parent)
+        self.setObjectName(object_name)
+        self._theme_owner_getter = theme_owner_getter
+        self._phase = 0.0
+        self._state_mode = None
+        self._pointer_pos = None
+        self._raw_pixmap = None
+        self._blur_pixmap = None
+        self._cache_key = None
+        self._glass_cards = []
+        self.setMouseTracking(True)
+
+    def register_card(self, card_widget):
+        if card_widget not in self._glass_cards:
+            self._glass_cards.append(card_widget)
+
+    def unregister_card(self, card_widget):
+        if card_widget in self._glass_cards:
+            self._glass_cards.remove(card_widget)
+
+    def palette_values(self):
+        owner = self._theme_owner_getter()
+        return getattr(owner, "palette_values", PALETTES["light"])
+
+    def set_ambient_state(self, mode=None, phase=None):
+        changed = False
+        if mode is not None and mode != self._state_mode:
+            self._state_mode = mode
+            changed = True
+        if phase is not None and abs(phase - self._phase) > 0.008:
+            self._phase = phase
+            changed = True
+        if changed:
+            self._cache_key = None
+            self.update()
+            for widget in list(self._glass_cards):
+                try:
+                    if widget.isVisible():
+                        widget.update()
+                except RuntimeError:
+                    self._glass_cards.remove(widget)
+
+    def set_pointer_pos(self, pos):
+        self._pointer_pos = pos
+        for widget in list(self._glass_cards):
+            try:
+                if widget.isVisible():
+                    widget.update()
+            except RuntimeError:
+                self._glass_cards.remove(widget)
+
+    def pointer_pos(self):
+        return self._pointer_pos
+
+    def invalidate(self):
+        self._cache_key = None
+        self.update()
+        for widget in list(self._glass_cards):
+            try:
+                if widget.isVisible():
+                    widget.update()
+            except RuntimeError:
+                self._glass_cards.remove(widget)
+
+    def _ensure_backdrops(self):
+        w = max(1, self.width())
+        h = max(1, self.height())
+        p = self.palette_values()
+        key = (w, h, p["bg"], p["bg_deep"], self._state_mode, round(self._phase, 2))
+        if key == self._cache_key and self._raw_pixmap is not None and self._blur_pixmap is not None:
+            return self._raw_pixmap, self._blur_pixmap
+        # Render backdrop at logical size for fast crisp compositing across DPRs.
+        raw = QPixmap(w, h)
+        raw.fill(QColor(p["bg"]))
+        painter = QPainter(raw)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _paint_ambient_backdrop(painter, w, h, p, self._phase, self._state_mode)
+        painter.end()
+        blurred = _blur_pixmap(raw, passes=3)
+        self._raw_pixmap = raw
+        self._blur_pixmap = blurred
+        self._cache_key = key
+        return raw, blurred
+
+    def blurred_pixmap(self):
+        _, blurred = self._ensure_backdrops()
+        return blurred
+
+    def paintEvent(self, event):
+        raw, _ = self._ensure_backdrops()
+        p = self.palette_values()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.drawPixmap(0, 0, raw)
+        # Cast crisp ambient shadows beneath every visible direct/nested glass card.
+        for widget in list(self._glass_cards):
+            try:
+                if not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
+                    continue
+                origin = widget.mapTo(self, QPoint(0, 0))
+                rect = QRectF(origin.x(), origin.y(), widget.width(), widget.height())
+                clip_rect = None
+                node = widget.parentWidget()
+                while node is not None and node is not self:
+                    if isinstance(node, QScrollArea):
+                        vp = node.viewport()
+                        vp_origin = vp.mapTo(self, QPoint(0, 0))
+                        clip_rect = QRectF(vp_origin.x(), vp_origin.y(), vp.width(), vp.height())
+                        break
+                    node = node.parentWidget()
+                painter.save()
+                if clip_rect is not None:
+                    painter.setClipRect(clip_rect)
+                _paint_card_shadow(painter, rect, widget.radius, p)
+                painter.restore()
+            except RuntimeError:
+                self._glass_cards.remove(widget)
+        painter.end()
+
+
+class GlassCard(QFrame):
+    """True refractive glass panel with blurred backdrop crop, Fresnel rim & pointer sheen."""
+
+    def __init__(self, radius=18, elevation="default", parent=None):
+        super().__init__(parent)
+        self.setProperty("kind", "glassCard")
+        self.radius = radius
+        self.elevation = elevation
+        self._backdrop = None
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        backdrop = _find_backdrop(self)
+        if backdrop is not self._backdrop:
+            if self._backdrop is not None:
+                self._backdrop.unregister_card(self)
+            self._backdrop = backdrop
+            if backdrop is not None:
+                backdrop.register_card(self)
+
+    def hideEvent(self, event):
+        if self._backdrop is not None:
+            self._backdrop.update()
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        owner = _find_theme_owner(self)
+        p = getattr(owner, "palette_values", PALETTES["light"])
+        backdrop = self._backdrop or _find_backdrop(self)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(rect, self.radius, self.radius)
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        painter.save()
+        painter.setClipPath(path)
+
+        # 1. Sample blurred backdrop with subtle optical lens magnification (refraction ~1.04x).
+        if backdrop is not None and backdrop.width() > 0 and backdrop.height() > 0:
+            blurred = backdrop.blurred_pixmap()
+            origin = self.mapTo(backdrop, QPoint(0, 0))
+            bw, bh = float(blurred.width()), float(blurred.height())
+            scale_factor = 1.045
+            cx = origin.x() + self.width() * 0.5
+            cy = origin.y() + self.height() * 0.5
+            src_w = self.width() / scale_factor
+            src_h = self.height() / scale_factor
+            src_x = max(0.0, min(bw - src_w, cx - src_w * 0.5))
+            src_y = max(0.0, min(bh - src_h, cy - src_h * 0.5))
+            painter.drawPixmap(QRectF(self.rect()), blurred, QRectF(src_x, src_y, src_w, src_h))
+
+        # 2. Translucent tinted glass body.
+        fill_key = "glass_fill_low" if self.elevation == "low" else "glass_fill"
+        painter.fillRect(self.rect(), _rgba(p[fill_key]))
+
+        # 3. Diagonal skylight reflection sheen.
+        sheen = QLinearGradient(0, 0, self.width() * 0.85, self.height())
+        sheen.setColorAt(0.0, _rgba(p["glass_sheen_top"]))
+        sheen.setColorAt(0.38, QColor(255, 255, 255, 8))
+        sheen.setColorAt(0.72, QColor(255, 255, 255, 0))
+        sheen.setColorAt(1.0, _rgba(p["glass_sheen_bottom"]))
+        painter.fillRect(self.rect(), sheen)
+
+        # 4. Dynamic cursor-tracking specular glint.
+        if backdrop is not None:
+            pointer = backdrop.pointer_pos()
+            if pointer is not None:
+                local = self.mapFrom(backdrop, pointer)
+                radius = max(self.width(), self.height()) * 0.58
+                spot = QRadialGradient(QPointF(local), radius)
+                sc = _rgba(p["glass_spot"])
+                spot.setColorAt(0.0, sc)
+                spot.setColorAt(0.5, QColor(sc.red(), sc.green(), sc.blue(), int(sc.alpha() * 0.25)))
+                spot.setColorAt(1.0, QColor(sc.red(), sc.green(), sc.blue(), 0))
+                painter.fillRect(self.rect(), spot)
+
+        painter.restore()
+
+        # 5. Fresnel rim highlight border (bright icy top-left, soft warm/cool bottom-right).
+        rim = QLinearGradient(0, 0, self.width() * 0.72, self.height())
+        rim.setColorAt(0.0, _rgba(p["glass_rim_top"]))
+        rim.setColorAt(0.36, _rgba(p["glass_rim_mid"]))
+        rim.setColorAt(0.68, QColor(255, 255, 255, 10))
+        rim.setColorAt(1.0, _rgba(p["glass_rim_bottom"]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(rim, 1.15))
+        painter.drawPath(path)
+
+        # Crisp top edge glint arc inside the rim.
+        painter.setPen(QPen(_rgba(p["glass_rim_top"]), 0.9))
+        painter.drawLine(QPointF(rect.left() + self.radius, rect.top() + 0.8),
+                         QPointF(rect.right() - self.radius, rect.top() + 0.8))
+        painter.end()
+
+
+class GlassInset(QFrame):
+    """Recessed optical glass well used for nested metric readouts."""
+
+    def __init__(self, radius=13, parent=None):
+        super().__init__(parent)
+        self.setProperty("kind", "glassInset")
+        self.radius = radius
+
+    def paintEvent(self, event):
+        owner = _find_theme_owner(self)
+        p = getattr(owner, "palette_values", PALETTES["light"])
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(rect, self.radius, self.radius)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillPath(path, _rgba(p["inset_fill"]))
+
+        # Inner top depth gradient gives tactile recessed curvature.
+        depth = QLinearGradient(0, 0, 0, min(22.0, rect.height()))
+        sh = _rgba(p["inset_shadow"])
+        depth.setColorAt(0.0, sh)
+        depth.setColorAt(1.0, QColor(sh.red(), sh.green(), sh.blue(), 0))
+        painter.save()
+        painter.setClipPath(path)
+        painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), min(22.0, rect.height())), depth)
+        painter.restore()
+
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(_rgba(p["inset_border"]), 1.0))
+        painter.drawPath(path)
+        painter.setPen(QPen(_rgba(p["inset_highlight"]), 0.9))
+        painter.drawLine(QPointF(rect.left() + self.radius, rect.bottom() - 0.5),
+                         QPointF(rect.right() - self.radius, rect.bottom() - 0.5))
+        painter.end()
+
+
+class GlassProgressBar(QProgressBar):
+    """Liquid-glass capsule progress bar keeping stylesheet color contract intact."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._chunk_color = QColor("#266fa1")
+        self._track_color = QColor(120, 104, 88, 34)
+        self._highlight = QColor(255, 255, 255, 110)
+
+    def set_visual_colors(self, chunk_hex, track_rgba, highlight_rgba):
+        self._chunk_color = QColor(chunk_hex)
+        self._track_color = _rgba(track_rgba)
+        self._highlight = _rgba(highlight_rgba)
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.0, 0.5, 0.0, -0.5)
+        radius = rect.height() * 0.5
+        track_path = QPainterPath()
+        track_path.addRoundedRect(rect, radius, radius)
+        painter.fillPath(track_path, self._track_color)
+
+        span = max(1, self.maximum() - self.minimum())
+        ratio = max(0.0, min(1.0, (self.value() - self.minimum()) / span))
+        if ratio > 0.0:
+            fill_w = max(rect.height(), rect.width() * ratio)
+            fill_rect = QRectF(rect.left(), rect.top(), min(rect.width(), fill_w), rect.height())
+            fill_path = QPainterPath()
+            fill_path.addRoundedRect(fill_rect, radius, radius)
+            painter.save()
+            painter.setClipPath(track_path)
+            grad = QLinearGradient(fill_rect.left(), fill_rect.top(), fill_rect.right(), fill_rect.bottom())
+            grad.setColorAt(0.0, self._chunk_color.lighter(114))
+            grad.setColorAt(1.0, self._chunk_color)
+            painter.fillPath(fill_path, grad)
+            # Specular top strip across the liquid fill.
+            shine = QRectF(fill_rect.left(), fill_rect.top(), fill_rect.width(), fill_rect.height() * 0.48)
+            painter.fillRect(shine, self._highlight)
+            painter.restore()
+        painter.end()
+
+
+class GlassComboBox(QComboBox):
+    """Combo box with a crisp HiDPI custom chevron indicator."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        owner = _find_theme_owner(self)
+        p = getattr(owner, "palette_values", PALETTES["light"])
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor(p["muted"] if self.isEnabled() else p["disabled"])
+        painter.setPen(QPen(color, 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        cx = self.width() - 14.0
+        cy = self.height() * 0.5
+        path = QPainterPath()
+        path.moveTo(cx - 3.8, cy - 1.6)
+        path.lineTo(cx, cy + 2.2)
+        path.lineTo(cx + 3.8, cy - 1.6)
+        painter.drawPath(path)
+        painter.end()
+
+
+class SegmentedThemeBar(QFrame):
+    """Apple-style segmented glass switcher with a smooth sliding indicator pill."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("themeGroup")
+        self._position = 0.0  # 0.0 = light (left), 1.0 = dark (right)
+        self._animation = None
+        self.buttons = {}
+        self._group = QButtonGroup(self)
+        self._group.setExclusive(True)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(2)
+        for theme, title in (("light", "浅色"), ("dark", "深色")):
+            button = QPushButton(title)
+            button.setCheckable(True)
+            button.setProperty("kind", "theme")
+            button.setFixedSize(56, 26)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.addWidget(button)
+            self._group.addButton(button)
+            self.buttons[theme] = button
+
+    def set_active_theme(self, theme, animate=True):
+        target = 1.0 if theme == "dark" else 0.0
+        if self._animation is not None:
+            self._animation.stop()
+            self._animation.deleteLater()
+            self._animation = None
+        if animate and self.isVisible() and animations_enabled() and abs(self._position - target) > 0.01:
+            anim = self._animation = QVariantAnimation(self)
+            anim.setDuration(220)
+            anim.setStartValue(self._position)
+            anim.setEndValue(target)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            anim.valueChanged.connect(self._set_position)
+            anim.finished.connect(self._clear_animation)
+            anim.start()
+        else:
+            self._position = target
+            self.update()
+
+    def _set_position(self, value):
+        self._position = float(value)
+        self.update()
+
+    def _clear_animation(self):
+        if self._animation is not None:
+            self._animation.deleteLater()
+            self._animation = None
+
+    def stop_animation(self):
+        if self._animation is not None:
+            self._animation.stop()
+            self._animation.deleteLater()
+            self._animation = None
+
+    def paintEvent(self, event):
+        owner = _find_theme_owner(self)
+        p = getattr(owner, "palette_values", PALETTES["light"])
+        dark = p is PALETTES["dark"]
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        painter.setPen(QPen(QColor(255, 255, 255, 34 if dark else 155), 1.0))
+        painter.setBrush(QColor(255, 255, 255, 16 if dark else 95))
+        painter.drawRoundedRect(outer, 10, 10)
+
+        # Sliding elevated glass capsule pill beneath buttons.
+        slot_w = 56.0
+        x = 3.0 + self._position * (slot_w + 2.0)
+        pill = QRectF(x, 3.0, slot_w, max(16.0, self.height() - 6.0))
+        # Subtle elevation shadow.
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 72 if dark else 22))
+        painter.drawRoundedRect(pill.adjusted(0, 1.5, 0, 1.5), 7.5, 7.5)
+        # Pill glass fill & highlight rim.
+        pill_grad = QLinearGradient(pill.left(), pill.top(), pill.left(), pill.bottom())
+        if dark:
+            pill_grad.setColorAt(0.0, QColor(94, 86, 80, 226))
+            pill_grad.setColorAt(1.0, QColor(56, 51, 47, 214))
+            rim = QColor(255, 255, 255, 86)
+        else:
+            pill_grad.setColorAt(0.0, QColor(255, 255, 255, 245))
+            pill_grad.setColorAt(1.0, QColor(248, 244, 238, 225))
+            rim = QColor(255, 255, 255, 255)
+        painter.setBrush(pill_grad)
+        painter.setPen(QPen(rim, 1.0))
+        painter.drawRoundedRect(pill, 7.5, 7.5)
+        painter.end()
+
+
+def card(margins=(18, 16, 18, 16), spacing=10, radius=18, elevation="default"):
+    frame = GlassCard(radius=radius, elevation=elevation)
     layout = QVBoxLayout(frame)
     layout.setContentsMargins(*margins)
     layout.setSpacing(spacing)
@@ -141,10 +725,10 @@ def icon(name, color, size=22):
     if name in ("start", "logo"):
         painter.drawEllipse(QRectF(5, 5, 12, 12))
     elif name == "stop":
-        painter.drawRoundedRect(QRectF(5.5, 5.5, 11, 11), 2.2, 2.2)
+        painter.drawRoundedRect(QRectF(5.5, 5.5, 11, 11), 2.4, 2.4)
     elif name == "pause":
-        painter.drawRoundedRect(QRectF(5.5, 5, 3.8, 12), 1.1, 1.1)
-        painter.drawRoundedRect(QRectF(12.7, 5, 3.8, 12), 1.1, 1.1)
+        painter.drawRoundedRect(QRectF(5.5, 5, 3.8, 12), 1.2, 1.2)
+        painter.drawRoundedRect(QRectF(12.7, 5, 3.8, 12), 1.2, 1.2)
     elif name == "resume":
         path = QPainterPath()
         path.moveTo(7, 4.5)
@@ -152,6 +736,11 @@ def icon(name, color, size=22):
         path.lineTo(7, 17.5)
         path.closeSubpath()
         painter.drawPath(path)
+    elif name == "check":
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(color), 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawLine(QPointF(4.8, 11.4), QPointF(9.2, 15.8))
+        painter.drawLine(QPointF(9.2, 15.8), QPointF(17.2, 6.8))
     elif name == "sun":
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(QRectF(7, 7, 8, 8))
@@ -194,28 +783,96 @@ def icon(name, color, size=22):
 class ToggleSwitch(QCheckBox):
     def __init__(self):
         super().__init__()
-        self.setFixedSize(38, 24)
+        self.setFixedSize(42, 24)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._knob_pos = 0.0
+        self._animation = None
+        self.toggled.connect(self._animate_to_state)
 
     def hitButton(self, position):
         return self.rect().contains(position)
 
+    def _animate_to_state(self, checked):
+        target = 1.0 if checked else 0.0
+        if self._animation is not None:
+            self._animation.stop()
+            self._animation.deleteLater()
+            self._animation = None
+        if self.isVisible() and animations_enabled():
+            anim = self._animation = QVariantAnimation(self)
+            anim.setDuration(210)
+            anim.setStartValue(self._knob_pos)
+            anim.setEndValue(target)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            anim.valueChanged.connect(self._set_knob)
+            anim.finished.connect(self._finish_animation)
+            anim.start()
+        else:
+            self._knob_pos = target
+            self.update()
+
+    def _set_knob(self, value):
+        self._knob_pos = float(value)
+        self.update()
+
+    def _finish_animation(self):
+        if self._animation is not None:
+            self._animation.deleteLater()
+            self._animation = None
+
+    def stop_animation(self):
+        if self._animation is not None:
+            self._animation.stop()
+            self._animation.deleteLater()
+            self._animation = None
+
+    def setChecked(self, checked):
+        changed = self.isChecked() != bool(checked)
+        super().setChecked(checked)
+        if self.signalsBlocked() or not changed:
+            self._knob_pos = 1.0 if checked else 0.0
+            self.update()
+
     def paintEvent(self, event):
-        owner = self.window()
-        if owner and not hasattr(owner, "palette_values"):
-            owner = owner.parentWidget()
+        owner = _find_theme_owner(self)
         p = getattr(owner, "palette_values", PALETTES["light"])
+        dark = p is PALETTES["dark"]
+        t = self._knob_pos
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        track = QRectF(1, 2, 40, 20)
+        off_c = QColor(255, 255, 255, 28) if dark else QColor(112, 96, 80, 48)
+        on_c = QColor(p["text_secondary"]) if not dark else QColor(235, 228, 218, 224)
+        track_c = QColor(
+            round(off_c.red() + (on_c.red() - off_c.red()) * t),
+            round(off_c.green() + (on_c.green() - off_c.green()) * t),
+            round(off_c.blue() + (on_c.blue() - off_c.blue()) * t),
+            round(off_c.alpha() + (on_c.alpha() - off_c.alpha()) * t),
+        )
+        painter.setBrush(track_c)
+        painter.setPen(QPen(QColor(255, 255, 255, 42 if dark else 140), 0.9))
+        painter.drawRoundedRect(track, 10, 10)
+
+        knob_x = 3.5 + t * 19.0
+        knob_rect = QRectF(knob_x, 4.5, 15.0, 15.0)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(p["text_secondary"] if self.isChecked() else p["disabled"]))
-        painter.drawRoundedRect(QRectF(1, 3, 36, 20), 10, 10)
-        painter.setBrush(QColor(p["bg"] if self.isChecked() else p["surface"]))
-        painter.drawEllipse(QRectF(20 if self.isChecked() else 4, 6, 14, 14))
+        painter.setBrush(QColor(0, 0, 0, 80 if dark else 40))
+        painter.drawEllipse(knob_rect.adjusted(0, 1.2, 0, 1.2))
+        knob_grad = QLinearGradient(knob_rect.left(), knob_rect.top(), knob_rect.left(), knob_rect.bottom())
+        if dark and t > 0.5:
+            knob_grad.setColorAt(0.0, QColor("#2c2824"))
+            knob_grad.setColorAt(1.0, QColor("#151311"))
+        else:
+            knob_grad.setColorAt(0.0, QColor("#ffffff"))
+            knob_grad.setColorAt(1.0, QColor("#ede7df"))
+        painter.setBrush(knob_grad)
+        painter.drawEllipse(knob_rect)
+
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(p["accent"]), 1.2))
-            painter.drawRoundedRect(QRectF(0.6, 0.6, 36.8, 22.8), 11, 11)
+            painter.setPen(QPen(QColor(p["accent"]), 1.3))
+            painter.drawRoundedRect(QRectF(0.6, 0.8, 40.8, 22.4), 11.2, 11.2)
         painter.end()
 
 
@@ -234,29 +891,33 @@ class ChoiceCheck(QCheckBox):
         return self.rect().contains(position)
 
     def paintEvent(self, event):
-        owner = self.window()
-        if owner and not hasattr(owner, "palette_values"):
-            owner = owner.parentWidget()
+        owner = _find_theme_owner(self)
         p = getattr(owner, "palette_values", PALETTES["light"])
+        dark = p is PALETTES["dark"]
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        y = (self.height() - 16) / 2
-        fill = p["subtle"] if self.isChecked() else p["surface_alt"]
-        border = p["line"] if (self.isChecked() and self._dimmed) else p["line_strong"] if self.isChecked() else p["line"]
+        y = (self.height() - 17) / 2
+        box = QRectF(0.8, y, 17, 17)
+        if self.isChecked():
+            fill = QColor(255, 255, 255, 26) if dark else QColor(255, 253, 250, 220)
+            border = p["line"] if self._dimmed else p["line_strong"]
+        else:
+            fill = QColor(0, 0, 0, 56) if dark else QColor(255, 252, 248, 128)
+            border = p["line"]
         painter.setPen(QPen(QColor(border), 1.1))
-        painter.setBrush(QColor(fill))
-        painter.drawRoundedRect(QRectF(0.6, y, 16, 16), 5, 5)
+        painter.setBrush(fill)
+        painter.drawRoundedRect(box, 5.5, 5.5)
         if self.isChecked():
             check_color = p["disabled"] if self._dimmed else p["text"]
-            painter.setPen(QPen(QColor(check_color), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.drawLine(4, int(y + 8), 7, int(y + 11))
-            painter.drawLine(7, int(y + 11), 12, int(y + 5))
+            painter.setPen(QPen(QColor(check_color), 1.85, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            painter.drawLine(QPointF(4.8, y + 8.6), QPointF(7.8, y + 11.7))
+            painter.drawLine(QPointF(7.8, y + 11.7), QPointF(13.6, y + 5.6))
         painter.setPen(QColor(p["muted"] if self._dimmed else p["text"]))
-        painter.drawText(self.rect().adjusted(24, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
+        painter.drawText(self.rect().adjusted(25, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(p["accent"]), 1))
-            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5)
+            painter.setPen(QPen(QColor(p["accent"]), 1.1))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
         painter.end()
 
 
@@ -267,8 +928,6 @@ class NumberField(QFrame):
         super().__init__()
         self.setProperty("kind", "numberField")
         self.spin = spin
-        # Qt's stylesheet style collapses the editor to 1 px with NoButtons.
-        # Hide native buttons with subcontrol geometry instead.
         spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
         spin.setAccessibleName(title)
         spin.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -341,7 +1000,7 @@ class PasswordField(QFrame):
         self.toggle.setProperty("kind", "reveal")
         self.toggle.setText("显示")
         self.toggle.setCheckable(True)
-        self.toggle.setFixedSize(42, 26)
+        self.toggle.setFixedSize(44, 26)
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle.setAccessibleName("显示或隐藏 OBS 密码")
         self.toggle.setToolTip("显示或隐藏密码")
@@ -368,7 +1027,7 @@ class PasswordField(QFrame):
 
 
 class ActivityDelegate(QStyledItemDelegate):
-    """Structured event row with semantic status dot, tabular timestamp, and message."""
+    """Structured event row with glowing semantic dot, tabular timestamp, and message."""
 
     ROLE_TIME = Qt.ItemDataRole.UserRole + 1
     ROLE_LEVEL = Qt.ItemDataRole.UserRole + 2
@@ -384,10 +1043,10 @@ class ActivityDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         if not self.multiline:
-            return QSize(option.rect.width(), 25)
+            return QSize(option.rect.width(), 26)
         parent_viewport_width = self.parent().viewport().width() if self.parent() else 0
         view_width = parent_viewport_width if parent_viewport_width > 0 else option.rect.width()
-        text_width = max(160, view_width - 96)
+        text_width = max(160, view_width - 102)
         device = option.widget or self.parent()
         metrics = QFontMetrics(self._body_font, device) if device is not None else self._body_metrics
         bounds = metrics.boundingRect(
@@ -399,6 +1058,7 @@ class ActivityDelegate(QStyledItemDelegate):
 
     def paint(self, painter, option, index):
         p = getattr(self.owner, "palette_values", PALETTES["light"])
+        dark = p is PALETTES["dark"]
         stamp = index.data(self.ROLE_TIME) or ""
         level = index.data(self.ROLE_LEVEL) or "info"
         message = index.data(self.ROLE_MESSAGE) or ""
@@ -410,19 +1070,25 @@ class ActivityDelegate(QStyledItemDelegate):
 
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        row_rect = option.rect.adjusted(1, 1, -1, -1)
+        row_rect = option.rect.adjusted(1, 1, -3, -1)
         if option.state & option.state.State_Selected:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(p["subtle"]))
-            painter.drawRoundedRect(QRectF(row_rect), 6, 6)
+            painter.setBrush(QColor(255, 255, 255, 28) if dark else QColor(112, 96, 80, 28))
+            painter.drawRoundedRect(QRectF(row_rect), 7, 7)
         elif index.row() % 2 == 1 and self.multiline:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(p["surface_alt"]))
-            painter.drawRoundedRect(QRectF(row_rect), 6, 6)
+            painter.setBrush(QColor(255, 255, 255, 10) if dark else QColor(112, 96, 80, 12))
+            painter.drawRoundedRect(QRectF(row_rect), 7, 7)
 
         dot_y = row_rect.top() + (14 if self.multiline else row_rect.height() / 2)
+        dot_c = QColor(dot_color)
+        if level in ("accent", "amber", "red"):
+            halo = QColor(dot_c.red(), dot_c.green(), dot_c.blue(), 64)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(halo)
+            painter.drawEllipse(QRectF(row_rect.left() + 5, dot_y - 5, 10, 10))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(dot_color))
+        painter.setBrush(dot_c)
         painter.drawEllipse(QRectF(row_rect.left() + 7, dot_y - 3, 6, 6))
 
         painter.setFont(self._time_font)
@@ -433,7 +1099,7 @@ class ActivityDelegate(QStyledItemDelegate):
         painter.setFont(self._body_font)
         text_color = p["red"] if level == "red" else p["amber"] if level == "amber" else p["text_secondary"]
         painter.setPen(QColor(text_color))
-        msg_rect = QRect(row_rect.left() + 82, row_rect.top() + (5 if self.multiline else 0), max(20, row_rect.width() - 90), row_rect.height() - (10 if self.multiline else 0))
+        msg_rect = QRect(row_rect.left() + 82, row_rect.top() + (5 if self.multiline else 0), max(20, row_rect.width() - 92), row_rect.height() - (10 if self.multiline else 0))
         if self.multiline:
             painter.drawText(msg_rect, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere, message)
         else:
@@ -443,7 +1109,32 @@ class ActivityDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class ActivityDialog(QDialog):
+class GlassDialog(QDialog):
+    """Dialog backed by the same ambient liquid-glass canvas as the main window."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.backdrop = GlassBackdrop(lambda: parent, self, object_name="dialogCanvas")
+        self.setMouseTracking(True)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self.backdrop)
+        self.body_layout = QVBoxLayout(self.backdrop)
+
+    def refresh_backdrop(self):
+        self.backdrop.invalidate()
+
+    def mouseMoveEvent(self, event):
+        self.backdrop.set_pointer_pos(self.backdrop.mapFrom(self, event.position().toPoint()))
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self.backdrop.set_pointer_pos(None)
+        super().leaveEvent(event)
+
+
+class ActivityDialog(GlassDialog):
     """Resizable full activity log window that reflows wrapped rows on resize."""
 
     def __init__(self, parent, list_widget_getter):
@@ -508,6 +1199,7 @@ class MonitorApp(QMainWindow):
         self.remote = None
         self.pairing_identity = None
         self.closed = self._busy = False
+        self._pending_action = None
         self.settings_window = None
         self.help_window = None
         self.activity_window = None
@@ -530,15 +1222,19 @@ class MonitorApp(QMainWindow):
         self._style_cache = {}
         self._qr_cache = (None, None)
         self._last_remote_endpoint = None
+        self._copy_confirmed = False
+        self._ambient_phase = 0.0
         self._copy_link_timer = QTimer(self)
         self._copy_link_timer.setSingleShot(True)
-        self._copy_link_timer.timeout.connect(lambda: self.copy_button.setText("复制链接"))
+        self._copy_link_timer.timeout.connect(self._reset_copy_link_feedback)
         self._reconnect_cooling = False
         self._reconnect_timer = QTimer(self)
         self._reconnect_timer.setSingleShot(True)
         self._reconnect_timer.timeout.connect(self._clear_reconnect_cooldown)
+        self._ambient_timer = QTimer(self)
+        self._ambient_timer.timeout.connect(self._step_ambient)
         self.setWindowTitle("OBS Monitor · 录制工作台")
-        self.setWindowIcon(icon("logo", "#d95a36"))
+        self.setWindowIcon(icon("logo", PALETTES["light"]["primary"]))
         self.setWindowFlags(
             Qt.WindowType.Window
             | Qt.WindowType.WindowMinimizeButtonHint
@@ -554,12 +1250,24 @@ class MonitorApp(QMainWindow):
         self.network_timer = QTimer(self)
         self.network_timer.timeout.connect(self._request_address_refresh)
         self.network_timer.start(5000)
+        if animations_enabled():
+            self._ambient_timer.start(65)
         if start_services:
             self.controller.start()
             self._start_remote()
             QTimer.singleShot(0, self.show_first_run_help)
         self._log("欢迎使用 OBS Monitor，打开 OBS 后会自动连接。", level="info")
         self._tick()
+
+    def _step_ambient(self):
+        if self.closed or not self.isVisible() or self.isMinimized() or not animations_enabled():
+            return
+        self._ambient_phase = (self._ambient_phase + 0.018) % (math.pi * 2.0)
+        self.workspace.set_ambient_state(phase=self._ambient_phase)
+        if self.settings_window is not None and self.settings_window.isVisible():
+            self.settings_window.backdrop.set_ambient_state(phase=self._ambient_phase)
+        if self.activity_window is not None and self.activity_window.isVisible():
+            self.activity_window.backdrop.set_ambient_state(phase=self._ambient_phase)
 
     def _apply_fixed_window_size(self, available=None):
         if available is None:
@@ -572,8 +1280,7 @@ class MonitorApp(QMainWindow):
         self.setFixedSize(width, height)
 
     def _build_ui(self):
-        root = QWidget()
-        root.setObjectName("workspace")
+        root = self.workspace = GlassBackdrop(lambda: self, self, object_name="workspace")
         self.setCentralWidget(root)
         page = QVBoxLayout(root)
         page.setContentsMargins(20, 14, 20, 12)
@@ -584,7 +1291,7 @@ class MonitorApp(QMainWindow):
         header.setSpacing(10)
         self.brand_mark = QLabel()
         self.brand_mark.setObjectName("brandMark")
-        self.brand_mark.setFixedSize(32, 32)
+        self.brand_mark.setFixedSize(34, 34)
         self.brand_mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(self.brand_mark)
         brand = QVBoxLayout()
@@ -595,61 +1302,54 @@ class MonitorApp(QMainWindow):
         header.addStretch()
 
         self.connection_label = text("●  正在连接", "badge")
-        self.connection_label.setFixedHeight(26)
+        self.connection_label.setFixedHeight(27)
         header.addWidget(self.connection_label)
 
         self.reconnect_button = QPushButton("重连")
         self.reconnect_button.setProperty("kind", "quiet")
-        self.reconnect_button.setFixedHeight(26)
+        self.reconnect_button.setFixedHeight(27)
         self.reconnect_button.setAccessibleName("重新连接 OBS")
         self.reconnect_button.setToolTip("立即重新连接 OBS WebSocket")
+        self.reconnect_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reconnect_button.clicked.connect(self.reconnect_obs)
         header.addWidget(self.reconnect_button)
 
-        group = QFrame()
-        group.setObjectName("themeGroup")
-        row = QHBoxLayout(group)
-        row.setContentsMargins(3, 3, 3, 3)
-        row.setSpacing(2)
-        self.theme_buttons = {}
-        for theme, title in (("light", "浅色"), ("dark", "深色")):
-            button = QPushButton(title)
-            button.setCheckable(True)
-            button.setProperty("kind", "theme")
-            button.setFixedSize(56, 26)
+        self.theme_bar = SegmentedThemeBar()
+        self.theme_buttons = self.theme_bar.buttons
+        for theme, button in self.theme_buttons.items():
             button.clicked.connect(lambda checked=False, value=theme: self.apply_theme(value))
-            row.addWidget(button)
-            self.theme_buttons[theme] = button
-        header.addWidget(group)
+        header.addWidget(self.theme_bar)
 
         self.settings_button = QPushButton("设置")
         self.settings_button.setProperty("kind", "quiet")
-        self.settings_button.setFixedHeight(30)
+        self.settings_button.setFixedHeight(31)
+        self.settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_button.clicked.connect(self.open_settings)
         header.addWidget(self.settings_button)
 
         help_button = QPushButton("?")
-        help_button.setFixedSize(28, 30)
+        help_button.setFixedSize(30, 31)
         help_button.setProperty("kind", "quiet")
         help_button.setAccessibleName("使用说明")
         help_button.setToolTip("使用说明")
+        help_button.setCursor(Qt.CursorShape.PointingHandCursor)
         help_button.clicked.connect(self.show_help)
         header.addWidget(help_button)
         page.addLayout(header)
 
-        # Two balanced columns (left 462px == right 462px at 840x560)
+        # Two balanced columns
         columns = QHBoxLayout()
         columns.setSpacing(14)
         left = QVBoxLayout()
         left.setSpacing(12)
         right_widget = QWidget()
-        right_widget.setFixedWidth(244)
+        right_widget.setFixedWidth(246)
         right = QVBoxLayout(right_widget)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(12)
 
-        # Left Card 1: Current Session (192px)
-        hero, layout = card((20, 16, 20, 16), 8)
+        # Left Card 1: Current Session
+        hero, layout = card((20, 16, 20, 15), 8, radius=20)
         hero.setObjectName("sessionCard")
         hero.setFixedHeight(192)
         heading = QHBoxLayout()
@@ -671,8 +1371,7 @@ class MonitorApp(QMainWindow):
         clock_col.addWidget(self.clock_caption)
         metrics.addLayout(clock_col, 3)
 
-        size_panel = QFrame()
-        size_panel.setProperty("kind", "inset")
+        size_panel = GlassInset(radius=14)
         size_col = QVBoxLayout(size_panel)
         size_col.setContentsMargins(14, 9, 14, 9)
         size_col.setSpacing(2)
@@ -698,15 +1397,15 @@ class MonitorApp(QMainWindow):
         limit_head.addWidget(self.threshold_label)
         layout.addLayout(limit_head)
 
-        self.progress = QProgressBar()
+        self.progress = GlassProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(5)
+        self.progress.setFixedHeight(6)
         layout.addWidget(self.progress)
         left.addWidget(hero)
 
-        # Left Card 2: Recording Controls (92px)
-        control, layout = card((18, 12, 18, 14), 10)
+        # Left Card 2: Recording Controls
+        control, layout = card((18, 12, 18, 14), 10, radius=18)
         control.setFixedHeight(92)
         heading = QHBoxLayout()
         heading.addWidget(text("录制控制", "section"))
@@ -721,10 +1420,12 @@ class MonitorApp(QMainWindow):
             button = QPushButton(title)
             button.setProperty("kind", "action")
             button.setProperty("action", action)
+            button.setProperty("pending", "false")
             button.setAccessibleName(LABELS[action])
             button.setToolTip(LABELS[action])
             button.setIconSize(QSize(14, 14))
             button.setFixedHeight(40)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             button.clicked.connect(lambda checked=False, value=action: self.perform(value))
             controls.addWidget(button, 1)
@@ -732,8 +1433,8 @@ class MonitorApp(QMainWindow):
         layout.addLayout(controls)
         left.addWidget(control)
 
-        # Left Card 3: Structured Activity Feed (flex 154px)
-        activity, layout = card((16, 12, 16, 10), 6)
+        # Left Card 3: Structured Activity Feed
+        activity, layout = card((16, 12, 16, 10), 6, radius=18, elevation="low")
         activity.setMinimumHeight(132)
         row = QHBoxLayout()
         row.setSpacing(6)
@@ -744,11 +1445,13 @@ class MonitorApp(QMainWindow):
         self.activity_all_button = QPushButton("查看全部")
         self.activity_all_button.setProperty("kind", "inline")
         self.activity_all_button.setFixedHeight(22)
+        self.activity_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.activity_all_button.clicked.connect(self.open_activity_log)
         row.addWidget(self.activity_all_button)
         self.activity_clear_button = QPushButton("清空")
         self.activity_clear_button.setProperty("kind", "inline")
         self.activity_clear_button.setFixedHeight(22)
+        self.activity_clear_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.activity_clear_button.clicked.connect(self.clear_activity_log)
         row.addWidget(self.activity_clear_button)
         layout.addLayout(row)
@@ -761,7 +1464,12 @@ class MonitorApp(QMainWindow):
         self.activity_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.activity_list.setItemDelegate(ActivityDelegate(self, multiline=False, parent=self.activity_list))
         self.activity_list.itemDoubleClicked.connect(lambda *_: self.open_activity_log())
+        self.activity_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.activity_list.customContextMenuRequested.connect(lambda pos: self._show_activity_menu(self.activity_list, pos, in_dialog=False))
         self._install_activity_copy_shortcut(self.activity_list)
+        open_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Return), self.activity_list)
+        open_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        open_shortcut.activated.connect(self.open_activity_log)
         layout.addWidget(self.activity_list, 1)
 
         self.activity_empty_label = text("暂无活动记录", "small")
@@ -770,8 +1478,8 @@ class MonitorApp(QMainWindow):
         layout.addWidget(self.activity_empty_label, 1)
         left.addWidget(activity, 1)
 
-        # Right Card 1: Mobile Remote (278px — exact budget with generous breathing room below QR)
-        mobile, layout = card((16, 14, 16, 14), 8)
+        # Right Card 1: Mobile Remote
+        mobile, layout = card((16, 14, 16, 14), 8, radius=20)
         mobile.setFixedHeight(278)
         row = QHBoxLayout()
         row.addWidget(text("手机遥控", "section"))
@@ -797,7 +1505,7 @@ class MonitorApp(QMainWindow):
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(hint)
 
-        self.address_combo = QComboBox()
+        self.address_combo = GlassComboBox()
         self.address_combo.setFixedHeight(30)
         self.address_combo.activated.connect(self._select_network_address)
         self.address_combo.currentIndexChanged.connect(self._select_network_address)
@@ -807,10 +1515,12 @@ class MonitorApp(QMainWindow):
         self.copy_button = QPushButton("复制链接")
         self.copy_button.setFixedHeight(32)
         self.copy_button.setProperty("kind", "secondary")
+        self.copy_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_button.clicked.connect(self.copy_link)
         self.open_button = QPushButton("预览")
         self.open_button.setProperty("kind", "outline")
         self.open_button.setFixedSize(62, 32)
+        self.open_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_button.clicked.connect(self.open_remote)
         buttons = QHBoxLayout()
         buttons.setSpacing(6)
@@ -819,8 +1529,8 @@ class MonitorApp(QMainWindow):
         layout.addLayout(buttons)
         right.addWidget(mobile)
 
-        # Right Card 2: Operation Sounds (flex 172px — aligns cleanly with left column)
-        sound, layout = card((16, 12, 16, 12), 6)
+        # Right Card 2: Operation Sounds
+        sound, layout = card((16, 12, 16, 12), 6, radius=18, elevation="low")
         sound.setMinimumHeight(160)
         row = QHBoxLayout()
         row.setSpacing(6)
@@ -860,6 +1570,7 @@ class MonitorApp(QMainWindow):
             preview.setToolTip(f"试听{title}提示音")
             preview.setAccessibleName(f"试听{title}提示音")
             preview.setFixedSize(26, 22)
+            preview.setCursor(Qt.CursorShape.PointingHandCursor)
             preview.clicked.connect(lambda checked=False, value=action: self._preview(value))
             self.preview_buttons[action] = preview
             row.addWidget(preview)
@@ -892,7 +1603,19 @@ class MonitorApp(QMainWindow):
     def _update_copy_icon(self):
         p = getattr(self, "palette_values", PALETTES["light"])
         color = p["primary"] if self.copy_button.isEnabled() else p["disabled"]
-        self.copy_button.setIcon(icon("copy", color, 16))
+        name = "check" if (self._copy_confirmed and self.copy_button.isEnabled()) else "copy"
+        self.copy_button.setIcon(icon(name, color, 16))
+
+    def _action_icon_color(self, action, enabled, p):
+        if not enabled:
+            return p["primary"] if self._pending_action == action else p["disabled"]
+        if action == "start":
+            return p["on_primary"]
+        if action == "stop":
+            return p["red"]
+        if action == "pause":
+            return p["amber"]
+        return p["accent"]
 
     def apply_theme(self, theme, save=True):
         if theme not in PALETTES:
@@ -900,6 +1623,7 @@ class MonitorApp(QMainWindow):
         if getattr(self, "palette_values", None) is PALETTES[theme] and self.config.theme == theme:
             for name, button in self.theme_buttons.items():
                 button.setChecked(name == theme)
+            self.theme_bar.set_active_theme(theme, animate=False)
             return
         if save:
             try:
@@ -908,6 +1632,7 @@ class MonitorApp(QMainWindow):
                 self._log(f"主题保存失败：{exc}", level="red")
                 for name, button in self.theme_buttons.items():
                     button.setChecked(name == self.config.theme)
+                self.theme_bar.set_active_theme(self.config.theme, animate=False)
                 return
         else:
             self.config.theme = theme
@@ -920,109 +1645,146 @@ class MonitorApp(QMainWindow):
         start_colors = self._title_colors or previous
         self._finish_theme_transition(settle=False)
         p = self.palette_values = PALETTES[theme]
+        dark = theme == "dark"
         self._style_cache.clear()
         if QApplication.platformName() == "windows":
             QApplication.instance().styleHints().setColorScheme(
-                Qt.ColorScheme.Dark if theme == "dark" else Qt.ColorScheme.Light
+                Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light
             )
+        glass_ctrl = "rgba(255,255,255,0.08)" if dark else "rgba(255,254,251,0.78)"
+        glass_ctrl_hover = "rgba(255,255,255,0.14)" if dark else "rgba(255,254,251,0.96)"
+        glass_field = "rgba(12,11,10,0.46)" if dark else "rgba(255,252,247,0.68)"
+        glass_disabled = "rgba(255,255,255,0.04)" if dark else "rgba(120,104,88,0.08)"
+        glass_line = "rgba(255,255,255,0.14)" if dark else "rgba(112,96,80,0.15)"
+        glass_line_strong = "rgba(255,255,255,0.28)" if dark else "rgba(112,96,80,0.28)"
+        pill_bg = "rgba(255,255,255,0.06)" if dark else "rgba(255,253,249,0.68)"
+        divider_bg = "rgba(255,255,255,0.09)" if dark else "rgba(112,96,80,0.13)"
+        start_bg = (
+            "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(248,144,104,0.34),stop:1 rgba(232,102,60,0.22))"
+            if dark
+            else "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #f0764d,stop:1 #dc5530)"
+        )
+        start_hover = (
+            "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(250,156,118,0.42),stop:1 rgba(238,116,74,0.28))"
+            if dark
+            else "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #e56a41,stop:1 #cb4a26)"
+        )
+        pause_bg = "rgba(243,192,100,0.12)" if dark else "rgba(255,252,246,0.82)"
+        pause_hover = "rgba(243,192,100,0.22)" if dark else "rgba(251,238,214,0.92)"
+        resume_bg = "rgba(126,192,242,0.15)" if dark else "rgba(38,111,161,0.11)"
+        resume_hover = "rgba(126,192,242,0.24)" if dark else "rgba(38,111,161,0.18)"
+        stop_bg = "rgba(255,90,116,0.13)" if dark else "rgba(255,248,248,0.84)"
+        stop_hover = "rgba(255,90,116,0.23)" if dark else "rgba(252,232,236,0.94)"
+        brand_grad = "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #f58860,stop:1 #d9542e)"
+        msg_bg = p["surface"]
+
         self.setStyleSheet(f"""
-QMainWindow, QDialog, #workspace {{background:{p['bg']};}}
+QMainWindow, QDialog {{background:{p['bg']};}}
+QMessageBox {{background:{msg_bg};}}
+QMessageBox QLabel {{color:{p['text']};font-size:13px;}}
 QWidget {{color:{p['text']};font-family:'Microsoft YaHei UI';font-size:13px;}}
 QLabel {{background:transparent;border:0;}}
-QLabel[role='brand'] {{font-family:'Segoe UI';font-size:16px;font-weight:700;}}
+QLabel[role='brand'] {{font-family:'Segoe UI Variable Display','Segoe UI';font-size:16px;font-weight:700;}}
 QLabel[role='title'] {{font-size:20px;font-weight:700;}}
 QLabel[role='eyebrow'] {{color:{p['muted']};font-size:12px;font-weight:600;}}
 QLabel[role='section'] {{font-size:13px;font-weight:600;}}
 QLabel[role='muted'] {{color:{p['muted']};font-size:12px;}}
 QLabel[role='small'] {{color:{p['muted']};font-size:11px;}}
-QLabel[role='clock'] {{font-family:'Consolas';font-size:44px;font-weight:400;letter-spacing:-1px;}}
-QLabel[role='metric'] {{font-family:'Segoe UI';font-size:24px;font-weight:700;}}
-QLabel[role='metricSmall'] {{font-family:'Segoe UI';font-size:19px;font-weight:600;}}
-QLabel[role='badge'] {{border-radius:11px;padding:3px 10px;background:{p['subtle']};font-size:11px;font-weight:600;color:{p['muted']};}}
-QLabel[role='pill'] {{border-radius:9px;padding:2px 8px;background:{p['surface_alt']};border:1px solid {p['line']};font-size:11px;color:{p['muted']};}}
-#brandMark {{background:{p['primary']};border-radius:9px;}}
-#pairingCode {{background:{p['qr_bg']};border:1px solid {p['line']};border-radius:12px;color:{p['muted']};font-size:11px;padding:4px;}}
-QFrame[kind='card'] {{background:{p['surface']};border:1px solid {p['line']};border-radius:14px;}}
-QFrame[kind='inset'] {{background:{p['surface_alt']};border:1px solid {p['line']};border-radius:11px;}}
-#divider {{background:{p['line']};}}
-#themeGroup {{background:{p['subtle']};border:1px solid {p['line']};border-radius:9px;}}
-QPushButton {{border:1px solid {p['line']};border-radius:8px;padding:5px 10px;background:{p['surface']};color:{p['text']};}}
-QPushButton:hover {{background:{p['subtle']};border-color:{p['line_strong']};}}
-QPushButton:pressed {{background:{p['subtle']};}}
+QLabel[role='clock'] {{font-family:'Cascadia Mono','Consolas';font-size:43px;font-weight:300;letter-spacing:-1.2px;}}
+QLabel[role='metric'] {{font-family:'Segoe UI Variable Display','Segoe UI';font-size:24px;font-weight:700;}}
+QLabel[role='metricSmall'] {{font-family:'Segoe UI Variable Display','Segoe UI';font-size:19px;font-weight:600;}}
+QLabel[role='badge'] {{border-radius:12px;padding:3px 10px;background:{pill_bg};border:1px solid {glass_line};font-size:11px;font-weight:600;color:{p['muted']};}}
+QLabel[role='pill'] {{border-radius:10px;padding:2px 8px;background:{pill_bg};border:1px solid {glass_line};font-size:11px;color:{p['muted']};}}
+#brandMark {{background:{brand_grad};border-radius:10px;border:1px solid rgba(255,255,255,0.34);}}
+#pairingCode {{background:{p['qr_bg']};border:1px solid {glass_line};border-radius:14px;color:{p['muted']};font-size:11px;padding:4px;}}
+#divider {{background:{divider_bg};}}
+#themeGroup {{background:transparent;border:0;}}
+QPushButton {{border:1px solid {glass_line};border-radius:10px;padding:5px 10px;background:{glass_ctrl};color:{p['text']};}}
+QPushButton:hover {{background:{glass_ctrl_hover};border-color:{glass_line_strong};}}
+QPushButton:pressed {{background:{glass_disabled};}}
 QPushButton:focus {{border:1px solid {p['accent']};}}
-QPushButton[kind='quiet'] {{border:1px solid transparent;background:transparent;padding:4px 8px;color:{p['muted']};}}
-QPushButton[kind='quiet']:hover {{background:{p['subtle']};border-color:{p['line']};color:{p['text']};}}
-QPushButton[kind='inline'] {{border:1px solid transparent;background:transparent;padding:1px 7px;border-radius:6px;color:{p['muted']};font-size:11px;}}
-QPushButton[kind='inline']:hover {{background:{p['subtle']};border-color:{p['line']};color:{p['text']};}}
+QPushButton[kind='quiet'] {{border:1px solid transparent;border-radius:10px;background:transparent;padding:4px 9px;color:{p['muted']};}}
+QPushButton[kind='quiet']:hover {{background:{glass_ctrl};border-color:{glass_line};color:{p['text']};}}
+QPushButton[kind='inline'] {{border:1px solid transparent;background:transparent;padding:1px 8px;border-radius:7px;color:{p['muted']};font-size:11px;}}
+QPushButton[kind='inline']:hover {{background:{glass_ctrl};border-color:{glass_line};color:{p['text']};}}
 QPushButton[kind='inline']:disabled {{color:{p['disabled']};background:transparent;border-color:transparent;}}
-QPushButton[kind='outline'] {{border:1px solid {p['line']};background:{p['surface']};color:{p['text_secondary']};font-size:12px;}}
-QPushButton[kind='outline']:hover {{background:{p['subtle']};border-color:{p['line_strong']};color:{p['text']};}}
-QPushButton[kind='outline']:disabled {{color:{p['disabled']};background:{p['subtle']};border-color:{p['line']};}}
-QPushButton[kind='theme'] {{border:0;background:transparent;padding:2px 4px;color:{p['muted']};font-size:11px;border-radius:6px;}}
-QPushButton[kind='theme']:checked {{background:{p['surface']};color:{p['primary']};font-weight:600;}}
-QPushButton[kind='action'] {{border-radius:9px;font-size:12px;font-weight:600;padding:6px 10px;}}
-QPushButton[action='start'] {{background:{p['primary']};border-color:{p['primary']};color:{p['on_primary']};}}
-QPushButton[action='start']:hover {{background:{p['primary_hover']};border-color:{p['primary_hover']};}}
-QPushButton[action='pause'] {{background:{p['surface']};border-color:{p['amber']};color:{p['amber']};}}
-QPushButton[action='pause']:hover {{background:{p['amber_bg']};border-color:{p['amber']};}}
-QPushButton[action='resume'] {{background:{p['soft']};border-color:{p['accent']};color:{p['accent']};}}
-QPushButton[action='resume']:hover {{background:{p['surface_alt']};border-color:{p['accent']};}}
-QPushButton[action='stop'] {{background:{p['surface']};border-color:{p['red']};color:{p['red']};}}
-QPushButton[action='stop']:hover {{background:{p['red_bg']};border-color:{p['red']};}}
-QPushButton[kind='action']:disabled {{color:{p['disabled']};background:{p['subtle']};border-color:{p['line']};}}
-QPushButton[kind='secondary'] {{background:{p['primary_soft']};color:{p['primary']};border:1px solid transparent;font-weight:600;font-size:12px;}}
+QPushButton[kind='outline'] {{border:1px solid {glass_line};border-radius:10px;background:{glass_ctrl};color:{p['text_secondary']};font-size:12px;}}
+QPushButton[kind='outline']:hover {{background:{glass_ctrl_hover};border-color:{glass_line_strong};color:{p['text']};}}
+QPushButton[kind='outline']:disabled {{color:{p['disabled']};background:{glass_disabled};border-color:{glass_line};}}
+QPushButton[kind='theme'] {{border:0;background:transparent;padding:2px 4px;color:{p['muted']};font-size:11px;border-radius:7px;}}
+QPushButton[kind='theme']:hover {{background:transparent;color:{p['text']};}}
+QPushButton[kind='theme']:checked {{background:transparent;color:{p['primary']};font-weight:600;}}
+QPushButton[kind='action'] {{border-radius:12px;font-size:12px;font-weight:600;padding:6px 10px;}}
+QPushButton[action='start'] {{background:{start_bg};border:1px solid {p['primary']};color:{p['on_primary']};font-weight:600;border-radius:12px;}}
+QPushButton[action='start']:hover {{background:{start_hover};border-color:{p['primary_hover']};}}
+QPushButton[action='pause'] {{background:{pause_bg};border:1px solid {p['amber']};color:{p['amber']};}}
+QPushButton[action='pause']:hover {{background:{pause_hover};border-color:{p['amber']};}}
+QPushButton[action='resume'] {{background:{resume_bg};border:1px solid {p['accent']};color:{p['accent']};}}
+QPushButton[action='resume']:hover {{background:{resume_hover};border-color:{p['accent']};}}
+QPushButton[action='stop'] {{background:{stop_bg};border:1px solid {p['red']};color:{p['red']};}}
+QPushButton[action='stop']:hover {{background:{stop_hover};border-color:{p['red']};}}
+QPushButton[kind='action']:disabled {{color:{p['disabled']};background:{glass_disabled};border:1px solid {glass_line};}}
+QPushButton[kind='action'][pending='true']:disabled {{color:{p['text']};background:{p['primary_soft']};border:1.4px solid {p['primary']};}}
+QPushButton[kind='secondary'] {{background:{p['primary_soft']};color:{p['primary']};border:1px solid {glass_line};border-radius:10px;font-weight:600;font-size:12px;}}
 QPushButton[kind='secondary']:hover {{border-color:{p['primary']};}}
-QPushButton[kind='secondary']:disabled {{background:{p['subtle']};color:{p['disabled']};border-color:{p['line']};}}
-QToolButton {{background:transparent;border:0;border-radius:6px;padding:3px;}}
-QToolButton:hover {{background:{p['subtle']};}}
-QToolButton[kind='preview']:hover {{background:{p['subtle']};}}
+QPushButton[kind='secondary']:disabled {{background:{glass_disabled};color:{p['disabled']};border-color:{glass_line};}}
+QToolButton {{background:transparent;border:0;border-radius:7px;padding:3px;}}
+QToolButton:hover {{background:{glass_ctrl};}}
+QToolButton[kind='preview']:hover {{background:{glass_ctrl};}}
 QCheckBox {{spacing:7px;font-size:12px;}}
-QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{background:{p['surface_alt']};border:1px solid {p['line']};border-radius:8px;padding:4px 9px;min-height:18px;}}
-QComboBox:hover, QLineEdit:hover {{border-color:{p['line_strong']};}}
+QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{background:{glass_field};border:1px solid {glass_line};border-radius:9px;padding:4px 9px;min-height:18px;}}
+QComboBox {{padding-right:24px;}}
+QComboBox:hover, QLineEdit:hover {{border-color:{glass_line_strong};}}
 QComboBox:focus, QLineEdit:focus {{border-color:{p['accent']};}}
-QFrame[kind='numberField'] {{background:{p['surface_alt']};border:1px solid {p['line']};border-radius:8px;}}
-QFrame[kind='numberField']:disabled {{background:{p['subtle']};color:{p['disabled']};}}
+QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{background:{glass_disabled};color:{p['disabled']};}}
+QFrame[kind='numberField'] {{background:{glass_field};border:1px solid {glass_line};border-radius:9px;}}
+QFrame[kind='numberField']:disabled {{background:{glass_disabled};color:{p['disabled']};}}
 QFrame[kind='numberField'][focused='true'] {{border-color:{p['accent']};}}
 QFrame[kind='numberField'] QSpinBox, QFrame[kind='numberField'] QDoubleSpinBox, QFrame[kind='numberField'] QLineEdit {{background:transparent;border:0;padding:0 5px;min-height:24px;}}
 QFrame[kind='numberField'] QSpinBox:disabled, QFrame[kind='numberField'] QDoubleSpinBox:disabled, QFrame[kind='numberField'] QLineEdit:disabled {{color:{p['disabled']};}}
 QFrame[kind='numberField'] QSpinBox::up-button, QFrame[kind='numberField'] QSpinBox::down-button,
 QFrame[kind='numberField'] QDoubleSpinBox::up-button, QFrame[kind='numberField'] QDoubleSpinBox::down-button {{width:0;height:0;border:0;}}
-QToolButton[kind='stepper'] {{background:{p['surface']};border:1px solid {p['line']};border-radius:5px;color:{p['muted']};font-family:'Segoe UI';font-size:16px;}}
-QToolButton[kind='stepper']:hover {{background:{p['subtle']};border-color:{p['line_strong']};color:{p['text']};}}
-QToolButton[kind='stepper']:pressed {{background:{p['subtle']};color:{p['text']};}}
+QToolButton[kind='stepper'] {{background:{glass_ctrl};border:1px solid {glass_line};border-radius:6px;color:{p['muted']};font-family:'Segoe UI';font-size:15px;}}
+QToolButton[kind='stepper']:hover {{background:{glass_ctrl_hover};border-color:{glass_line_strong};color:{p['text']};}}
+QToolButton[kind='stepper']:pressed {{background:{glass_disabled};color:{p['text']};}}
 QToolButton[kind='stepper']:focus {{border-color:{p['accent']};}}
-QToolButton[kind='stepper']:disabled {{color:{p['disabled']};background:{p['subtle']};}}
-QToolButton[kind='reveal'] {{background:{p['surface']};border:1px solid {p['line']};border-radius:5px;color:{p['muted']};font-size:11px;padding:0 4px;}}
-QToolButton[kind='reveal']:hover {{background:{p['subtle']};border-color:{p['line_strong']};color:{p['text']};}}
-QToolButton[kind='reveal']:pressed, QToolButton[kind='reveal']:checked {{background:{p['subtle']};color:{p['text']};border-color:{p['line_strong']};}}
+QToolButton[kind='stepper']:disabled {{color:{p['disabled']};background:{glass_disabled};}}
+QToolButton[kind='reveal'] {{background:{glass_ctrl};border:1px solid {glass_line};border-radius:6px;color:{p['muted']};font-size:11px;padding:0 4px;}}
+QToolButton[kind='reveal']:hover {{background:{glass_ctrl_hover};border-color:{glass_line_strong};color:{p['text']};}}
+QToolButton[kind='reveal']:pressed, QToolButton[kind='reveal']:checked {{background:{glass_ctrl_hover};color:{p['text']};border-color:{glass_line_strong};}}
 QToolButton[kind='reveal']:focus {{border-color:{p['accent']};}}
-QComboBox::drop-down {{border:0;width:24px;}}
-QComboBox QAbstractItemView {{background:{p['surface']};color:{p['text']};selection-background-color:{p['subtle']};border:1px solid {p['line']};}}
-QProgressBar {{background:{p['subtle']};border:0;border-radius:2px;}}
-QProgressBar::chunk {{background:{p['accent']};border-radius:2px;}}
+QComboBox::drop-down {{border:0;width:24px;background:transparent;}}
+QComboBox::down-arrow {{image:none;width:0;height:0;}}
+QComboBox QAbstractItemView {{background:{p['surface']};color:{p['text']};selection-background-color:{p['subtle']};border:1px solid {p['line_strong']};border-radius:8px;padding:3px;}}
+QMenu {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};border-radius:10px;padding:4px;}}
+QMenu::item {{padding:6px 14px;border-radius:6px;font-size:12px;}}
+QMenu::item:selected {{background:{p['subtle']};}}
+QMenu::item:disabled {{color:{p['disabled']};}}
+QMenu::separator {{height:1px;background:{p['line']};margin:4px 8px;}}
+QProgressBar {{background:{divider_bg};border:0;border-radius:3px;}}
+QProgressBar::chunk {{background:{p['accent']};border-radius:3px;}}
 QListWidget#activityList, QListWidget#activityDialogList {{background:transparent;border:0;outline:0;}}
 QScrollBar:vertical {{background:transparent;width:5px;margin:2px 0;}}
 QScrollBar::handle:vertical {{background:{p['line_strong']};border-radius:2px;min-height:24px;}}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0;}}
-QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};padding:5px 8px;border-radius:6px;}}
+QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};padding:5px 9px;border-radius:8px;}}
 """)
-        self.brand_mark.setPixmap(icon("logo", p["on_primary"], 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
+        self.brand_mark.setPixmap(icon("logo", "#ffffff", 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
         for name, b in self.theme_buttons.items():
             b.setChecked(name == theme)
             b.setIcon(icon("sun" if name == "light" else "moon", p["primary"] if name == theme else p["muted"], 15))
+        self.theme_bar.set_active_theme(theme, animate=bool(previous and previous is not PALETTES[theme]))
         self.settings_button.setIcon(icon("settings", p["muted"], 16))
         self._update_copy_icon()
         for action, b in self.action_buttons.items():
-            color = (
-                p["disabled"] if not b.isEnabled()
-                else p["on_primary"] if action == "start"
-                else p["red"] if action == "stop"
-                else p["amber"] if action == "pause"
-                else p["accent"]
-            )
-            b.setIcon(icon(action, color))
+            b.setIcon(icon(action, self._action_icon_color(action, b.isEnabled(), p)))
         for b in self.preview_buttons.values():
             b.setIcon(icon("resume", p["muted"], 13))
+        self.workspace.invalidate()
+        if self.settings_window is not None:
+            self.settings_window.refresh_backdrop()
+        if self.activity_window is not None:
+            self.activity_window.refresh_backdrop()
         self.activity_list.viewport().update()
         if self._activity_dialog_list is not None:
             self._activity_dialog_list.viewport().update()
@@ -1097,16 +1859,23 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                         force=force,
                     )
 
+    def mouseMoveEvent(self, event):
+        if not self.closed and hasattr(self, "workspace"):
+            self.workspace.set_pointer_pos(self.workspace.mapFrom(self, event.position().toPoint()))
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        if not self.closed and hasattr(self, "workspace"):
+            self.workspace.set_pointer_pos(None)
+        super().leaveEvent(event)
+
     def eventFilter(self, watched, event):
         if watched is self and event.type() == QEvent.Type.DevicePixelRatioChange:
             if hasattr(self, "palette_values"):
-                p = self.palette_values
-                self.brand_mark.setPixmap(icon("logo", p["on_primary"], 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
+                self.brand_mark.setPixmap(icon("logo", "#ffffff", 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
             self._refresh_qr()
         elif isinstance(watched, (QMainWindow, QDialog)) and (watched is self or self.isAncestorOf(watched)):
             if event.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate):
-                # Qt can refresh the native caption after show/activation.
-                # Reapply custom colors after that refresh, including mid-fade.
                 self._sync_title_bars(self._title_colors, force=True)
                 QTimer.singleShot(0, self, lambda: self._sync_title_bars(self._title_colors, force=True))
             elif event.type() == QEvent.Type.Close:
@@ -1150,6 +1919,32 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         if item is not None:
             QApplication.clipboard().setText(item.text())
 
+    def _copy_all_activity(self):
+        if not self.activity_entries:
+            return
+        lines = [f"{stamp}  {msg}" for stamp, _, msg in self.activity_entries]
+        QApplication.clipboard().setText("\n".join(lines))
+
+    def _show_activity_menu(self, list_widget, pos, in_dialog=False):
+        menu = QMenu(list_widget)
+        item = list_widget.itemAt(pos)
+        if item is not None:
+            list_widget.setCurrentItem(item)
+        copy_item = menu.addAction("复制此条记录")
+        copy_item.setEnabled(item is not None)
+        copy_item.triggered.connect(lambda: item is not None and QApplication.clipboard().setText(item.text()))
+        copy_all = menu.addAction("复制全部记录")
+        copy_all.setEnabled(bool(self.activity_entries))
+        copy_all.triggered.connect(self._copy_all_activity)
+        if not in_dialog:
+            view_all = menu.addAction("查看全部")
+            view_all.triggered.connect(self.open_activity_log)
+        menu.addSeparator()
+        clear_act = menu.addAction("清空记录")
+        clear_act.setEnabled(bool(self.activity_entries))
+        clear_act.triggered.connect(self.clear_activity_log)
+        menu.exec(list_widget.viewport().mapToGlobal(pos))
+
     def _install_activity_copy_shortcut(self, list_widget):
         shortcut = QShortcut(QKeySequence.StandardKey.Copy, list_widget)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -1164,15 +1959,18 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         main_old_scroll = main_sb.value()
         main_at_top = main_old_scroll == 0
         dialog_list = self._activity_dialog_list
+        dialog_was_hidden = False
         old_scroll = 0
         at_top = True
         if dialog_list is not None:
             try:
+                dialog_was_hidden = dialog_list.isHidden()
                 scrollbar = dialog_list.verticalScrollBar()
                 old_scroll = scrollbar.value()
                 at_top = old_scroll == 0
             except RuntimeError:
                 dialog_list = None
+        was_empty = len(self.activity_entries) == 0
         self.activity_entries.insert(0, entry)
         if len(self.activity_entries) > MAX_ACTIVITY_ENTRIES:
             self.activity_entries.pop()
@@ -1185,17 +1983,25 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 except RuntimeError:
                     dialog_list = None
         self.activity_list.insertItem(0, self._make_activity_item(*entry))
-        if main_at_top:
+        if dialog_list is not None:
+            try:
+                dialog_list.insertItem(0, self._make_activity_item(*entry))
+            except RuntimeError:
+                dialog_list = None
+        # Ensure hidden lists become visible BEFORE reflowing wrapped multiline heights.
+        self._sync_activity_chrome()
+        if main_at_top or was_empty:
             self.activity_list.scrollToTop()
         else:
             main_row_height = max(1, self.activity_list.sizeHintForRow(0))
             main_sb.setValue(min(main_sb.maximum(), main_old_scroll + main_row_height))
         if dialog_list is not None:
             try:
-                dialog_list.insertItem(0, self._make_activity_item(*entry))
                 dialog_list.doItemsLayout()
-                if at_top:
+                if at_top or dialog_was_hidden:
                     dialog_list.scrollToTop()
+                    if dialog_was_hidden and self.activity_window is not None:
+                        QTimer.singleShot(0, self.activity_window, self.activity_window._reflow)
                 else:
                     row_height = max(0, dialog_list.sizeHintForRow(0))
                     scrollbar = dialog_list.verticalScrollBar()
@@ -1213,7 +2019,6 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                     self._activity_dialog_copy.setText("复制全部")
             except RuntimeError:
                 pass
-        self._sync_activity_chrome()
 
     def clear_activity_log(self):
         self.activity_entries.clear()
@@ -1248,14 +2053,14 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             | Qt.WindowType.WindowTitleHint
             | Qt.WindowType.WindowCloseButtonHint
         )
-        dialog.resize(520, 420)
+        dialog.resize(528, 428)
         dialog.setMinimumSize(420, 300)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         def closed():
             self._finish_theme_transition()
-            self._clear_window_title_cache(dialog)
             if self.activity_window is dialog:
+                self._clear_window_title_cache(dialog)
                 self.activity_window = None
                 self._activity_dialog_list = None
                 self._activity_dialog_count = None
@@ -1266,7 +2071,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
         dialog.finished.connect(closed)
         dialog.destroyed.connect(closed)
-        layout = QVBoxLayout(dialog)
+        layout = dialog.body_layout
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(12)
 
@@ -1285,6 +2090,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         copy_all.setFixedHeight(30)
         copy_all.setAutoDefault(False)
         copy_all.setDefault(False)
+        copy_all.setCursor(Qt.CursorShape.PointingHandCursor)
         copy_timer = self._activity_dialog_copy_timer = QTimer(copy_all)
         copy_timer.setSingleShot(True)
         copy_timer.timeout.connect(lambda: copy_all.setText("复制全部"))
@@ -1292,8 +2098,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         def copy_entries():
             if not self.activity_entries:
                 return
-            lines = [f"{stamp}  {msg}" for stamp, _, msg in self.activity_entries]
-            QApplication.clipboard().setText("\n".join(lines))
+            self._copy_all_activity()
             copy_all.setText("已复制")
             copy_timer.start(1500)
 
@@ -1305,11 +2110,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         clear_btn.setFixedHeight(30)
         clear_btn.setAutoDefault(False)
         clear_btn.setDefault(False)
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         clear_btn.clicked.connect(self.clear_activity_log)
         top.addWidget(clear_btn)
         layout.addLayout(top)
 
-        list_card, card_layout = card((10, 10, 10, 10), 0)
+        list_card, card_layout = card((10, 10, 10, 10), 0, radius=18)
         full_list = self._activity_dialog_list = QListWidget()
         full_list.setObjectName("activityDialogList")
         full_list.setFrameShape(QFrame.Shape.NoFrame)
@@ -1320,6 +2126,8 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         for entry in self.activity_entries:
             full_list.addItem(self._make_activity_item(*entry))
         self._install_activity_copy_shortcut(full_list)
+        full_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        full_list.customContextMenuRequested.connect(lambda pos: self._show_activity_menu(full_list, pos, in_dialog=True))
         full_list.viewport().installEventFilter(dialog)
         card_layout.addWidget(full_list, 1)
 
@@ -1353,6 +2161,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 self._log(str(payload), level="accent")
             elif kind == "command_result":
                 self._busy = False
+                self._pending_action = None
                 try:
                     payload.result()
                 except OBSRequestError:
@@ -1360,7 +2169,10 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 except Exception as exc:
                     self._log("操作未完成：" + str(exc), level="red")
         state = self.controller.snapshot()
+        if not self._busy and not state["busy"] and self._pending_action is not None:
+            self._pending_action = None
         p = self.palette_values
+        dark = p is PALETTES["dark"]
         live = state["connected"] and not state["stale"]
         if live and self._reconnect_cooling:
             self._reconnect_timer.stop()
@@ -1375,21 +2187,39 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             else "●  正在连接" if connecting
             else "●  OBS 未连接",
         )
+        badge_idle_bg = "rgba(255,255,255,0.06)" if dark else "rgba(120,104,88,0.11)"
+        badge_idle_border = "rgba(255,255,255,0.13)" if dark else "rgba(112,96,80,0.14)"
+        badge_live_bg = "rgba(126,192,242,0.16)" if dark else "rgba(38,111,161,0.12)"
+        badge_live_border = "rgba(126,192,242,0.38)" if dark else "rgba(38,111,161,0.30)"
         self._set_cached_style(
             "connection",
             self.connection_label,
             f"color:{p['accent'] if live else p['muted']};"
-            f"background:{p['accent_bg'] if live else p['subtle']};"
-            "padding:3px 10px;border-radius:11px;font-weight:600;",
+            f"background:{badge_live_bg if live else badge_idle_bg};"
+            f"border:1px solid {badge_live_border if live else badge_idle_border};"
+            "padding:3px 10px;border-radius:12px;font-weight:600;",
         )
         mode = "amber" if (state["active"] and state["paused"] and live) else "red" if (state["active"] and live) else "accent" if live else None
+        ambient_mode = "paused" if mode == "amber" else "live" if mode == "red" else "ready" if mode == "accent" else "offline"
+        self.workspace.set_ambient_state(mode=ambient_mode)
+        state_bg_map = {
+            "amber": "rgba(243,192,100,0.15)" if dark else "rgba(196,120,24,0.13)",
+            "red": "rgba(255,90,116,0.16)" if dark else "rgba(207,55,70,0.12)",
+            "accent": badge_live_bg,
+        }
+        state_bd_map = {
+            "amber": "rgba(243,192,100,0.42)" if dark else "rgba(196,120,24,0.34)",
+            "red": "rgba(255,90,116,0.44)" if dark else "rgba(207,55,70,0.34)",
+            "accent": badge_live_border,
+        }
         self._set_label_text(self.state_label, "●  " + state["state_text"])
         self._set_cached_style(
             "state",
             self.state_label,
             f"color:{p[mode] if mode else p['muted']};"
-            f"background:{p[mode + '_bg'] if mode else p['subtle']};"
-            "padding:3px 10px;border-radius:11px;font-weight:600;",
+            f"background:{state_bg_map[mode] if mode else badge_idle_bg};"
+            f"border:1px solid {state_bd_map[mode] if mode else badge_idle_border};"
+            "padding:3px 10px;border-radius:12px;font-weight:600;",
         )
         self._set_label_text(self.clock_label, state["duration_text"])
         self._set_label_text(self.clock_caption, "上次录制时长" if not state["active"] and (state["bytes"] or state["duration_ms"]) else "录制时长")
@@ -1406,11 +2236,14 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         if self.progress.value() != ratio:
             self.progress.setValue(ratio)
         chunk_color = p["disabled"] if not live else (p["red"] if state["alert_enabled"] and ratio >= 1000 else (p[mode] if mode else p["disabled"]))
+        track_rgba = (255, 255, 255, 24) if dark else (104, 88, 72, 32)
+        shine_rgba = (255, 255, 255, 58) if dark else (255, 255, 255, 130)
+        self.progress.set_visual_colors(chunk_color, track_rgba, shine_rgba)
         self._set_cached_style(
             "progress",
             self.progress,
-            f"QProgressBar{{background:{p['subtle']};border:0;border-radius:2px;}}"
-            f"QProgressBar::chunk{{background:{chunk_color};border-radius:2px;}}",
+            f"QProgressBar{{background:{p['subtle']};border:0;border-radius:3px;}}"
+            f"QProgressBar::chunk{{background:{chunk_color};border-radius:3px;}}",
         )
         self._set_label_text(
             self.limit_label,
@@ -1443,18 +2276,33 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self.reconnect_button.setText(reconnect_text)
         for action, b in self.action_buttons.items():
             enabled = state["allowed"][action] and not self._busy and not state["busy"]
-            if b.isEnabled() != enabled:
+            is_pending = "true" if (self._busy and self._pending_action == action) else "false"
+            pending_changed = b.property("pending") != is_pending
+            if pending_changed:
+                b.setProperty("pending", is_pending)
+                b.style().unpolish(b)
+                b.style().polish(b)
+            if b.isEnabled() != enabled or pending_changed:
                 b.setEnabled(enabled)
-                color = (
-                    p["disabled"] if not enabled
-                    else p["on_primary"] if action == "start"
-                    else p["red"] if action == "stop"
-                    else p["amber"] if action == "pause"
-                    else p["accent"]
-                )
-                b.setIcon(icon(action, color))
-        self._set_label_text(self.command_label, "正在等待 OBS 确认…" if self._busy or state["busy"] else "OBS 确认后生效")
-        self._set_label_text(self.status_bar, state["message"] or ("●  已连接，手机与电脑状态同步" if self.remote else "●  已连接，手机遥控未开启"))
+                b.setIcon(icon(action, self._action_icon_color(action, enabled, p)))
+        if self._busy and self._pending_action in LABELS:
+            cmd_text = f"正在确认{LABELS[self._pending_action]}…"
+        elif self._busy or state["busy"]:
+            cmd_text = "正在等待 OBS 确认…"
+        else:
+            cmd_text = "OBS 确认后生效"
+        self._set_label_text(self.command_label, cmd_text)
+        if state["message"]:
+            footer_text = state["message"]
+        elif not self.remote:
+            footer_text = "●  已连接，手机遥控未开启"
+        elif self._known_addresses:
+            footer_text = "●  已连接，手机与电脑状态同步"
+        elif self._address_probed:
+            footer_text = "●  已连接，未检测到可用局域网"
+        else:
+            footer_text = "●  已连接，正在发现局域网地址…"
+        self._set_label_text(self.status_bar, footer_text)
 
     def _preview(self, action, log=True):
         try:
@@ -1491,6 +2339,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self._tick()
             return
         self._busy = True
+        self._pending_action = action
         self.controller.submit(action).add_done_callback(lambda result: self.events.put(("command_result", result)))
         self._tick()
 
@@ -1654,8 +2503,6 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         prepared = None
         remote_retry_error = None
         try:
-            # Bind the replacement before saving settings or stopping the working
-            # listener. A busy port or failed save must preserve the old service.
             if replace_remote:
                 if remote_changed:
                     prepared = self._create_remote(candidate.remote_port)
@@ -1723,14 +2570,18 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
     def _reset_copy_link_feedback(self):
         self._copy_link_timer.stop()
+        self._copy_confirmed = False
         if self.copy_button.text() != "复制链接":
             self.copy_button.setText("复制链接")
+        self._update_copy_icon()
 
     def copy_link(self):
         if self.remote and self.address_combo.currentData():
             QApplication.clipboard().setText(self.remote.url(self.address_combo.currentData()))
             self._log("手机控制链接已复制，发送到自己的手机即可打开。", level="info")
+            self._copy_confirmed = True
             self.copy_button.setText("已复制")
+            self._update_copy_icon()
             self._copy_link_timer.start(1500)
 
     def open_remote(self):
@@ -1775,7 +2626,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self.settings_window.raise_()
             self.settings_window.activateWindow()
             return
-        dialog = self.settings_window = QDialog(self)
+        dialog = self.settings_window = GlassDialog(self)
         dialog.setWindowTitle("连接与提醒设置")
         dialog.setWindowFlags(
             Qt.WindowType.Dialog
@@ -1784,26 +2635,27 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         )
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen else None
-        dialog_height = 548
+        dialog_height = 562
         if available is not None and available.height() > 0:
-            dialog_height = min(548, max(420, available.height() - 48))
-        dialog.setFixedSize(468, dialog_height)
+            dialog_height = min(562, max(420, available.height() - 48))
+        dialog.setFixedSize(476, dialog_height)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         def closed():
             self._finish_theme_transition()
-            self._clear_window_title_cache(dialog)
             if self.settings_window is dialog:
+                self._clear_window_title_cache(dialog)
                 self.settings_window = None
 
         dialog.finished.connect(closed)
         dialog.destroyed.connect(closed)
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(14)
+        layout = dialog.body_layout
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(10)
 
         head = QVBoxLayout()
-        head.setSpacing(3)
+        head.setContentsMargins(8, 0, 8, 0)
+        head.setSpacing(2)
         head.addWidget(text("连接与提醒", "title"))
         hint = text("在 OBS「工具 → WebSocket 服务器设置」中启用服务器。", "muted")
         hint.setWordWrap(True)
@@ -1816,14 +2668,15 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget {background:transparent;border:0;}")
         scroll_content = QWidget()
+        scroll_content.setStyleSheet("background:transparent;")
         scroll_layout = QVBoxLayout(scroll_content)
-        scroll_layout.setContentsMargins(0, 0, 0, 0)
+        scroll_layout.setContentsMargins(8, 6, 8, 10)
         scroll_layout.setSpacing(12)
 
-        obs_card, obs_layout = card((16, 14, 16, 14), 10)
+        obs_card, obs_layout = card((15, 11, 15, 11), 8, radius=18)
         obs_layout.addWidget(text("OBS WebSocket 连接", "section"))
         obs_form = QFormLayout()
-        obs_form.setVerticalSpacing(10)
+        obs_form.setVerticalSpacing(8)
         obs_form.setHorizontalSpacing(14)
         host = QLineEdit(self.config.obs_host)
         port = QSpinBox()
@@ -1839,15 +2692,15 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 field = PasswordField(widget, title)
             else:
                 field = widget
-            field.setMinimumHeight(34)
+            field.setMinimumHeight(33)
             obs_form.addRow(title, field)
         obs_layout.addLayout(obs_form)
         scroll_layout.addWidget(obs_card)
 
-        remote_card, remote_layout = card((16, 14, 16, 14), 10)
+        remote_card, remote_layout = card((15, 11, 15, 11), 8, radius=18)
         remote_layout.addWidget(text("手机遥控与大小提醒", "section"))
         remote_form = QFormLayout()
-        remote_form.setVerticalSpacing(10)
+        remote_form.setVerticalSpacing(8)
         remote_form.setHorizontalSpacing(14)
         remote_port = QSpinBox()
         remote_port.setRange(1, 65535)
@@ -1860,15 +2713,15 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         remote_fields = {}
         for title, widget in (("手机网页端口", remote_port), ("大小提醒阈值", threshold)):
             field = NumberField(widget, title)
-            field.setMinimumHeight(34)
+            field.setMinimumHeight(33)
             remote_form.addRow(title, field)
             remote_fields[title] = field
         remote_layout.addLayout(remote_form)
         remote_enabled = ChoiceCheck("开启手机局域网遥控")
-        remote_enabled.setMinimumHeight(24)
+        remote_enabled.setMinimumHeight(22)
         remote_enabled.setChecked(self.config.remote_enabled)
         alert_enabled = ChoiceCheck("达到大小阈值后提醒一次")
-        alert_enabled.setMinimumHeight(24)
+        alert_enabled.setMinimumHeight(22)
         alert_enabled.setChecked(self.config.alert_enabled)
         remote_port_field = remote_fields["手机网页端口"]
         threshold_field = remote_fields["大小提醒阈值"]
@@ -1883,28 +2736,35 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         scroll.setWidget(scroll_content)
         layout.addWidget(scroll, 1)
 
+        footer_actions = QVBoxLayout()
+        footer_actions.setContentsMargins(8, 0, 8, 0)
+        footer_actions.setSpacing(10)
         reset_pairing = QPushButton("重置所有手机配对")
         reset_pairing.setProperty("kind", "outline")
-        reset_pairing.setFixedHeight(32)
+        reset_pairing.setFixedHeight(33)
         reset_pairing.setAutoDefault(False)
         reset_pairing.setDefault(False)
+        reset_pairing.setCursor(Qt.CursorShape.PointingHandCursor)
         reset_pairing.clicked.connect(self.reset_phone_pairing)
         reset_pairing.setToolTip("更换配对凭证，所有旧链接和已配对浏览器立即失效")
-        layout.addWidget(reset_pairing)
+        footer_actions.addWidget(reset_pairing)
 
         save_button = QPushButton("保存并应用")
         save_button.setProperty("action", "start")
         save_button.setFixedHeight(40)
         save_button.setAutoDefault(True)
         save_button.setDefault(True)
-        layout.addWidget(save_button)
+        save_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        footer_actions.addWidget(save_button)
+        layout.addLayout(footer_actions)
 
         def apply():
             try:
-                raw_threshold = threshold.lineEdit().text().strip()
-                match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*[Gg][Bb]", raw_threshold)
-                if match:
-                    threshold.lineEdit().setText(f"{match.group(1)} GB")
+                if alert_enabled.isChecked():
+                    raw_threshold = threshold.lineEdit().text().replace("\u3000", " ").strip()
+                    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*[Gg][Bb]", raw_threshold)
+                    if match:
+                        threshold.lineEdit().setText(f"{match.group(1)} GB")
                 if not port.hasAcceptableInput():
                     port.setFocus()
                     port.selectAll()
@@ -1918,18 +2778,33 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                     threshold.selectAll()
                     raise ValueError("大小提醒阈值请填写 0.1–102400 之间的数字（最多 1 位小数）")
                 port.interpretText()
-                remote_port.interpretText()
-                threshold.interpretText()
-                address = _validate_obs_host(host.text())
-                if port.value() == remote_port.value() and remote_enabled.isChecked() and is_local_obs_host(address):
+                if remote_enabled.isChecked():
+                    remote_port.interpretText()
+                    effective_remote_port = remote_port.value()
+                else:
+                    effective_remote_port = self.config.remote_port
+                if alert_enabled.isChecked():
+                    threshold.interpretText()
+                    effective_threshold = round(threshold.value(), 1)
+                else:
+                    effective_threshold = self.config.threshold_gb
+                try:
+                    address = _validate_obs_host(host.text())
+                except ValueError:
+                    host.setFocus()
+                    host.selectAll()
+                    raise
+                if port.value() == effective_remote_port and remote_enabled.isChecked() and is_local_obs_host(address):
+                    remote_port.setFocus()
+                    remote_port.selectAll()
                     raise ValueError("手机端口不能与本机 OBS WebSocket 端口相同")
                 candidate = AppConfig(
                     obs_host=address,
                     obs_port=port.value(),
                     obs_password=password.text(),
-                    remote_port=remote_port.value(),
+                    remote_port=effective_remote_port,
                     remote_enabled=remote_enabled.isChecked(),
-                    threshold_gb=round(threshold.value(), 1),
+                    threshold_gb=effective_threshold,
                     alert_enabled=alert_enabled.isChecked(),
                     sound_enabled=self.config.sound_enabled,
                     sound_actions=self.config.sound_actions.copy(),
@@ -1993,6 +2868,11 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             self.network_timer.stop()
             self._copy_link_timer.stop()
             self._reconnect_timer.stop()
+            self._ambient_timer.stop()
+            if hasattr(self, "theme_bar"):
+                self.theme_bar.stop_animation()
+            if hasattr(self, "sound_switch"):
+                self.sound_switch.stop_animation()
             for dialog in self.findChildren(QDialog):
                 self._clear_window_title_cache(dialog)
                 dialog.close()

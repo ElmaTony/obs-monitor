@@ -408,6 +408,19 @@ async function forgetShowsPendingTextAndSurfacesServerError() {
   assert.equal(h.ids.toast.textContent, '电脑正在重启服务');
 }
 
+async function editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '配对已重置，请重新扫码'}, 401);
+  assert.equal(h.ids.notice.textContent, '配对已重置，请重新扫码');
+  h.ids.pairLink.listeners.input();
+  assert.equal(h.ids.notice.textContent, '配对已重置，请重新扫码', 'Security notice must not be cleared by typing');
+  h.ids.pairLink.value = 'not-a-valid-link';
+  h.ids.pairConnect.listeners.click();
+  assert.ok(h.ids.notice.textContent.includes('复制链接'));
+  h.ids.pairLink.listeners.input();
+  assert.equal(h.ids.notice.textContent, '');
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -427,7 +440,8 @@ async function forgetShowsPendingTextAndSurfacesServerError() {
     pairingRequiredUpdatesHintAndCommandState,zeroWidthCharactersInPastedPairingLinkAreCleaned,
     requirePairingClearsPreviousSessionDashboardData,dirtyUrlHashTokenIsClearedOnBootAndSchemelessPathLinkWorks,
     hashchangeWithNewTokenReconnectsAutomatically,imeComposingEnterDoesNotSubmitPairingLink,
-    forgetShowsPendingTextAndSurfacesServerError];
+    forgetShowsPendingTextAndSurfacesServerError,
+    editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

@@ -369,6 +369,20 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(ConnectionError, "OBS 连接已断开"):
             client.request("GetRecordStatus")
 
+    def test_connect_translates_raw_timeout_and_oserror(self):
+        client = core.OBSWebSocketClient(
+            "127.0.0.1", 4455, "",
+            socket_factory=MagicMock(side_effect=TimeoutError("connect timeout")),
+        )
+        with self.assertRaisesRegex(TimeoutError, "OBS 响应超时"):
+            client.connect()
+        client = core.OBSWebSocketClient(
+            "127.0.0.1", 4455, "",
+            socket_factory=MagicMock(side_effect=ConnectionRefusedError("refused")),
+        )
+        with self.assertRaisesRegex(ConnectionError, "无法连接 OBS"):
+            client.connect()
+
 
 class FakeOBS:
     def __init__(self):
@@ -2680,6 +2694,120 @@ class DesktopTests(unittest.TestCase):
         self.assertGreater(sb.value(), before_value)
         self.assertEqual(self.app._activity_dialog_copy.text(), "复制全部")
         self.assertFalse(self.app._activity_dialog_copy_timer.isActive())
+
+    def test_disabled_remote_or_alert_preserves_previous_values_without_clamping_dirty_input(self):
+        from PySide6.QtWidgets import QDoubleSpinBox, QMessageBox, QPushButton, QSpinBox
+        from desktop_ui import ChoiceCheck
+        self.config.remote_port = 8765
+        self.config.threshold_gb = 2.5
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        remote_port_spin = dialog.findChildren(QSpinBox)[1]
+        threshold_spin = dialog.findChild(QDoubleSpinBox)
+        checks = dialog.findChildren(ChoiceCheck)
+        remote_check = next(c for c in checks if "手机" in c.text())
+        alert_check = next(c for c in checks if "阈值" in c.text())
+        save_btn = next(b for b in dialog.findChildren(QPushButton) if b.text() == "保存并应用")
+        remote_port_spin.lineEdit().setText("99999")
+        threshold_spin.lineEdit().setText("999999")
+        remote_check.setChecked(False)
+        alert_check.setChecked(False)
+        saved = []
+        with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+             patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_not_called()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].remote_port, 8765)
+        self.assertEqual(saved[0].threshold_gb, 2.5)
+
+    def test_settings_host_and_port_conflict_focus_offending_fields_and_fullwidth_space(self):
+        from PySide6.QtWidgets import QDoubleSpinBox, QLineEdit, QMessageBox, QPushButton, QSpinBox
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        dialog.show()
+        self.qt.processEvents()
+        host_edit = [e for e in dialog.findChildren(QLineEdit) if e.objectName() != "qt_spinbox_lineedit"][0]
+        remote_port_spin = dialog.findChildren(QSpinBox)[1]
+        threshold_spin = dialog.findChild(QDoubleSpinBox)
+        save_btn = next(b for b in dialog.findChildren(QPushButton) if b.text() == "保存并应用")
+        host_edit.setText("127.0.0.1:4455")
+        with patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_called_once()
+        self.assertTrue(host_edit.hasFocus())
+        host_edit.setText("127.0.0.1")
+        remote_port_spin.setValue(4455)
+        with patch.object(QMessageBox, "warning") as warn2:
+            save_btn.click()
+        warn2.assert_called_once()
+        self.assertTrue(remote_port_spin.hasFocus())
+        remote_port_spin.setValue(8765)
+        threshold_spin.lineEdit().setText("3.6\u3000GB")
+        saved = []
+        with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+             patch.object(QMessageBox, "warning") as warn3:
+            save_btn.click()
+        warn3.assert_not_called()
+        self.assertEqual(saved[0].threshold_gb, 3.6)
+
+    def test_perform_marks_pending_action_and_clears_after_result(self):
+        self.app.controller._observe({"outputActive": True, "outputBytes": 100})
+        self.app._tick()
+        pending = Future()
+        with patch.object(self.app.controller, "submit", return_value=pending):
+            self.app.perform("pause")
+        self.assertEqual(self.app.action_buttons["pause"].property("pending"), "true")
+        self.assertEqual(self.app.action_buttons["stop"].property("pending"), "false")
+        self.assertIn("暂停录制", self.app.command_label.text())
+        pending.set_result({"ok": True})
+        self.app._tick()
+        self.assertEqual(self.app.action_buttons["pause"].property("pending"), "false")
+        self.assertEqual(self.app.command_label.text(), "OBS 确认后生效")
+
+    def test_copy_link_feedback_state_and_footer_distinguishes_no_lan(self):
+        self.app.controller._observe({"outputActive": False, "outputBytes": 0})
+        self.app._tick()
+        self.assertIn("未开启", self.app.status_bar.text())
+        self._fake_phone_service()
+        self.app._tick()
+        self.assertIn("正在发现局域网", self.app.status_bar.text())
+        self.app._on_addresses_ready([])
+        self.app._tick()
+        self.assertIn("未检测到可用局域网", self.app.status_bar.text())
+        self.app._on_addresses_ready(["192.0.2.10"])
+        self.app._tick()
+        self.assertIn("状态同步", self.app.status_bar.text())
+        self.app.copy_link()
+        self.assertTrue(self.app._copy_confirmed)
+        self.app._reset_copy_link_feedback()
+        self.assertFalse(self.app._copy_confirmed)
+        self.assertEqual(self.app.copy_button.text(), "复制链接")
+
+    def test_activity_dialog_shows_and_reflows_when_first_entry_arrives_while_open(self):
+        self.app.clear_activity_log()
+        self.app.open_activity_log()
+        dialog = self.app.activity_window
+        dialog.show()
+        self.qt.processEvents()
+        self.assertTrue(self.app._activity_dialog_list.isHidden())
+        self.app._log("A" * 120, level="accent")
+        self.qt.processEvents()
+        self.assertFalse(self.app._activity_dialog_list.isHidden())
+        self.assertEqual(self.app._activity_dialog_list.count(), 1)
+        self.assertEqual(self.app._activity_dialog_count.text(), "共 1 条记录")
+
+    def test_glass_backdrop_and_segmented_controls_sync_theme(self):
+        from desktop_ui import GlassCard, PALETTES
+        self.app.show()
+        self.qt.processEvents()
+        cards = self.app.findChildren(GlassCard)
+        self.assertGreaterEqual(len(cards), 5)
+        with patch.object(self.config, "save"):
+            self.app.apply_theme("dark")
+        self.assertEqual(self.app.palette_values, PALETTES["dark"])
+        self.assertIsNotNone(self.app.workspace.blurred_pixmap())
+        self.assertFalse(self.app.workspace.blurred_pixmap().isNull())
 
 
 class AudioTests(unittest.TestCase):

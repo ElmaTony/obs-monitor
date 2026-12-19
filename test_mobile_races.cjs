@@ -312,7 +312,7 @@ async function pollFailureDuringPendingControlKeepsStateAndControlsPending() {
   const statusReq=h.pending('/api/status');
   statusReq.done=true;statusReq.reject(Object.assign(Error('timeout'),{name:'AbortError'}));await flush();
   assert.equal(h.ids.retry.hidden,true);
-  assert.equal(h.ids.commandState.textContent,'正在等待 OBS 确认…');
+  assert.equal(h.ids.commandState.textContent,'正在确认暂停录制…');
   await h.respond(ctrl,{ok:true,message:'暂停录制成功',state:state(3,true)});await click;
   assert.equal(h.button('resume').disabled,false);
 }
@@ -474,6 +474,25 @@ async function pollLocalValidationErrorShowsExactMessageInsteadOfOfflineFallback
   assert.ok(h.ids.notice.textContent.includes('电脑返回的状态无效'));
 }
 
+async function pendingActionHighlightsClickedButtonAndSoundRollsBackWhenHostExpired() {
+  const h = harness();
+  await h.initial();
+  const click = h.button('pause').listeners.click();
+  assert.equal(h.button('pause').dataset.pending, 'true');
+  assert.equal(h.button('stop').dataset.pending, 'false');
+  assert.equal(h.ids.commandState.textContent, '正在确认暂停录制…');
+  await h.respond(h.pending('/api/control'), {ok: true, message: '暂停成功', state: state(2, true)});
+  await click;
+  assert.equal(h.button('pause').dataset.pending, 'false');
+  assert.equal(h.ids.commandState.textContent, '与电脑状态同步');
+  // Host expires right as user toggles sound checkbox.
+  h.setWallClock(105000);
+  h.ids.sound.checked = false;
+  await h.ids.sound.listeners.change();
+  assert.equal(h.ids.sound.checked, true, 'Sound toggle must roll back visually when host is expired');
+  assert.equal(h.requests.filter(r => r.url === '/api/sound').length, 0);
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -492,7 +511,8 @@ if (require.main === module) (async()=>{
     staleOrDisconnectedExceedingThresholdUsesMutedProgressBarAndInitialHint,nonObjectJsonResponseDoesNotThrowTypeError,
     unknownControlResultLocksButtonsUntilStatusReconciles,dirtyStoredOrUrlTokenIsSanitizedWithoutBreakingFetch,
     offlineResetsProgressBarBackgroundToMuted,lateSoundResponseDoesNotUnlockReconcilingControlOrEnableForget,
-    offlineEventTriggersImmediatePollAndHostExpiryDisablesSound,pollLocalValidationErrorShowsExactMessageInsteadOfOfflineFallback]) {
+    offlineEventTriggersImmediatePollAndHostExpiryDisablesSound,pollLocalValidationErrorShowsExactMessageInsteadOfOfflineFallback,
+    pendingActionHighlightsClickedButtonAndSoundRollsBackWhenHostExpired]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

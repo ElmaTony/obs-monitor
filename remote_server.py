@@ -308,6 +308,7 @@ class RemoteServer:
                     return False
                 self._pairing_token = token_at_auth
                 self._used_header_token = header_match
+                self._used_cookie = cookie_match
                 self._renew_pairing = not cookie_match or len(pairing_cookies) > 1
                 return True
 
@@ -398,7 +399,11 @@ class RemoteServer:
                     self.send_payload(503, {"ok": False, "message": "手机遥控已关闭，操作未执行"})
                     return
                 if not hmac.compare_digest(self._pairing_token, owner.token):
-                    self.send_payload(401, {"ok": False, "message": "配对已重置，请使用电脑中的新链接重新连接"})
+                    self.send_payload(
+                        401,
+                        {"ok": False, "message": "配对已重置，请使用电脑中的新链接重新连接"},
+                        forget=bool(getattr(self, "_used_cookie", False)),
+                    )
                     return
                 path = urlsplit(self.path).path
                 if path == "/api/control":
@@ -438,7 +443,11 @@ class RemoteServer:
                                 break
                             if not hmac.compare_digest(self._pairing_token, owner.token):
                                 future.cancel()
-                                self.send_payload(401, {"ok": False, "message": "配对已重置，请使用电脑中的新链接重新连接"})
+                                self.send_payload(
+                                    401,
+                                    {"ok": False, "message": "配对已重置，请使用电脑中的新链接重新连接"},
+                                    forget=bool(getattr(self, "_used_cookie", False)),
+                                )
                                 break
                             # The controller refreshes the frame rate after dispatch.
                             # Keep the timeout budget monotonic so settling completion
@@ -487,7 +496,11 @@ class RemoteServer:
                 try:
                     return True, owner.dispatch(self._pairing_token, operation)
                 except PairingRevokedError as exc:
-                    self.send_payload(401, {"ok": False, "message": str(exc)})
+                    self.send_payload(
+                        401,
+                        {"ok": False, "message": str(exc)},
+                        forget=bool(getattr(self, "_used_cookie", False)),
+                    )
                 except RemoteStoppedError as exc:
                     self.send_payload(503, {"ok": False, "message": str(exc)})
                 return False, None

@@ -222,11 +222,14 @@ class PersistentBrowserPairingTests(unittest.TestCase):
             if result:
                 self.server.reset_pairing()
             return result
+        with self.request(token=True):
+            pass
         with patch.object(handler_type, 'authenticated', rotate_after_auth), \
              patch.object(self.controller, 'set_sound_enabled') as change:
             with self.assertRaises(urllib.error.HTTPError) as error:
-                self.request('/api/sound', token=True, data={'enabled': False})
+                self.request('/api/sound', data={'enabled': False})
             self.assertEqual(error.exception.code, 401)
+            self.assertIn("Max-Age=0", error.exception.headers.get("Set-Cookie", ""))
             change.assert_not_called()
 
     def test_forget_removes_cookie_and_no_recording_request_is_sent(self):

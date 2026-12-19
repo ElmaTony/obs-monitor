@@ -106,6 +106,10 @@ class OBSWebSocketClient:
             ws = self.socket_factory(f"ws://{host}:{self.port}", timeout=self.timeout, suppress_origin=True)
         except websocket.WebSocketException as exc:
             _raise_ws_error(exc)
+        except TimeoutError as exc:
+            raise TimeoutError("OBS 响应超时") from exc
+        except OSError as exc:
+            raise ConnectionError("无法连接 OBS，请检查地址、端口和 OBS WebSocket 服务") from exc
         with self._state_lock:
             if self._connect_generation != generation:
                 aborted = True
