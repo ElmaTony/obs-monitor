@@ -15,8 +15,8 @@ from PySide6.QtCore import (
     QEasingCurve, QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QLinearGradient,
-    QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut,
+    QBrush, QColor, QFont, QFontMetrics, QIcon, QIconEngine, QImage, QKeySequence, QLinearGradient,
+    QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut, QTransform,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox,
@@ -61,22 +61,23 @@ PALETTES = {
         amber="#b36b11",
         amber_bg="#fbf0dc",
         disabled="#9f958a",
+        disabled_icon="#84796e",
         qr_bg="#ffffff",
         qr_fg="#1d1916",
         glass_fill=(255, 253, 249, 144),
         glass_fill_low=(255, 252, 247, 120),
-        glass_rim_top=(255, 255, 255, 244),
-        glass_rim_mid=(255, 255, 255, 104),
-        glass_rim_bottom=(128, 110, 92, 52),
-        glass_sheen_top=(255, 255, 255, 124),
-        glass_sheen_bottom=(255, 248, 240, 34),
-        glass_spot=(255, 255, 255, 118),
+        glass_rim_top=(255, 255, 255, 226),
+        glass_rim_mid=(255, 255, 255, 96),
+        glass_rim_bottom=(128, 110, 92, 48),
+        glass_sheen_top=(255, 255, 255, 116),
+        glass_sheen_bottom=(255, 248, 240, 32),
+        glass_spot=(255, 255, 255, 112),
         shadow_far=(48, 34, 22, 24),
         shadow_near=(48, 34, 22, 16),
         inset_fill=(255, 252, 247, 124),
         inset_shadow=(78, 60, 44, 16),
-        inset_border=(112, 96, 80, 32),
-        inset_highlight=(255, 255, 255, 212),
+        inset_border=(112, 96, 80, 30),
+        inset_highlight=(255, 255, 255, 180),
         orb_a=(246, 164, 132, 124),
         orb_b=(150, 202, 240, 120),
         orb_c=(248, 212, 162, 102),
@@ -109,22 +110,23 @@ PALETTES = {
         amber="#f3c064",
         amber_bg="#3c2e16",
         disabled="#6c665f",
-        qr_bg="#f5f1ea",
+        disabled_icon="#787169",
+        qr_bg="#f2ece4",
         qr_fg="#121110",
-        glass_fill=(30, 27, 24, 120),
-        glass_fill_low=(26, 23, 20, 102),
-        glass_rim_top=(255, 255, 255, 88),
-        glass_rim_mid=(255, 255, 255, 28),
-        glass_rim_bottom=(255, 218, 198, 32),
-        glass_sheen_top=(255, 255, 255, 28),
-        glass_sheen_bottom=(255, 220, 200, 12),
-        glass_spot=(255, 246, 238, 34),
-        shadow_far=(0, 0, 0, 128),
-        shadow_near=(0, 0, 0, 92),
-        inset_fill=(12, 11, 10, 108),
-        inset_shadow=(0, 0, 0, 96),
-        inset_border=(255, 255, 255, 28),
-        inset_highlight=(255, 255, 255, 26),
+        glass_fill=(28, 25, 22, 134),
+        glass_fill_low=(24, 21, 19, 118),
+        glass_rim_top=(255, 240, 224, 34),
+        glass_rim_mid=(255, 240, 224, 14),
+        glass_rim_bottom=(255, 220, 196, 16),
+        glass_sheen_top=(255, 245, 235, 16),
+        glass_sheen_bottom=(255, 224, 200, 6),
+        glass_spot=(255, 242, 228, 22),
+        shadow_far=(0, 0, 0, 132),
+        shadow_near=(0, 0, 0, 96),
+        inset_fill=(10, 9, 8, 128),
+        inset_shadow=(0, 0, 0, 98),
+        inset_border=(245, 230, 214, 20),
+        inset_highlight=(245, 230, 214, 10),
         orb_a=(198, 86, 48, 86),
         orb_b=(46, 112, 180, 78),
         orb_c=(126, 80, 58, 62),
@@ -181,10 +183,12 @@ def _noise_tile(alpha):
 
 
 def _blur_pixmap(source, passes=3):
-    """Fast multi-stage optical Gaussian approximation using Qt's smooth scaler."""
+    """Fast multi-stage optical Gaussian approximation returning a lightweight DPR-1 frost map."""
     if source.isNull():
         return source
-    w, h = source.width(), source.height()
+    dpr = max(1.0, float(source.devicePixelRatio()))
+    w = max(1, int(round(source.width() / dpr)))
+    h = max(1, int(round(source.height() / dpr)))
     if w < 16 or h < 16:
         return source
     current = source
@@ -193,9 +197,10 @@ def _blur_pixmap(source, passes=3):
         tw = max(12, w // divisor)
         th = max(12, h // divisor)
         current = current.scaled(tw, th, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    # Step back smoothly for creamy frost without ring artifacts.
-    mid = current.scaled(max(24, w // 3), max(24, h // 3), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    return mid.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    # Output compact smooth map (half logical resolution) to cut memory/CPU overhead while staying creamy.
+    out = current.scaled(max(24, w // 2), max(24, h // 2), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    out.setDevicePixelRatio(1.0)
+    return out
 
 
 def _paint_ambient_backdrop(painter, width, height, p, phase=0.0, state_mode=None):
@@ -358,12 +363,14 @@ class GlassBackdrop(QWidget):
     def _ensure_backdrops(self):
         w = max(1, self.width())
         h = max(1, self.height())
+        dpr = min(2.0, max(1.0, float(self.devicePixelRatioF())))
         p = self.palette_values()
-        key = (w, h, p["bg"], p["bg_deep"], self._state_mode, round(self._phase, 2))
+        key = (w, h, round(dpr, 2), p["bg"], p["bg_deep"], self._state_mode, round(self._phase, 2))
         if key == self._cache_key and self._raw_pixmap is not None and self._blur_pixmap is not None:
             return self._raw_pixmap, self._blur_pixmap
-        # Render backdrop at logical size for fast crisp compositing across DPRs.
-        raw = QPixmap(w, h)
+        # Render backdrop at crisp logical-scaled DPR (capped at 2x) so grain stays delicate.
+        raw = QPixmap(max(1, int(round(w * dpr))), max(1, int(round(h * dpr))))
+        raw.setDevicePixelRatio(dpr)
         raw.fill(QColor(p["bg"]))
         painter = QPainter(raw)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -440,42 +447,51 @@ class GlassCard(QFrame):
         owner = _find_theme_owner(self)
         p = getattr(owner, "palette_values", PALETTES["light"])
         backdrop = self._backdrop or _find_backdrop(self)
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(rect, self.radius, self.radius)
+        fill_rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        fill_path = QPainterPath()
+        fill_path.addRoundedRect(fill_rect, self.radius, self.radius)
+        border_rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        border_path = QPainterPath()
+        border_path.addRoundedRect(border_rect, max(1.0, self.radius - 0.25), max(1.0, self.radius - 0.25))
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
-        painter.save()
-        painter.setClipPath(path)
-
-        # 1. Sample blurred backdrop with subtle optical lens magnification (refraction ~1.04x).
+        # Use fillPath instead of setClipPath to guarantee sub-pixel anti-aliased rounded edges.
+        # 1. Sample blurred backdrop with subtle optical lens magnification (refraction ~1.045x).
         if backdrop is not None and backdrop.width() > 0 and backdrop.height() > 0:
             blurred = backdrop.blurred_pixmap()
-            origin = self.mapTo(backdrop, QPoint(0, 0))
             bw, bh = float(blurred.width()), float(blurred.height())
+            lw, lh = float(backdrop.width()), float(backdrop.height())
+            rx, ry = bw / lw, bh / lh
+            origin = self.mapTo(backdrop, QPoint(0, 0))
             scale_factor = 1.045
             cx = origin.x() + self.width() * 0.5
             cy = origin.y() + self.height() * 0.5
-            src_w = self.width() / scale_factor
-            src_h = self.height() / scale_factor
-            src_x = max(0.0, min(bw - src_w, cx - src_w * 0.5))
-            src_y = max(0.0, min(bh - src_h, cy - src_h * 0.5))
-            painter.drawPixmap(QRectF(self.rect()), blurred, QRectF(src_x, src_y, src_w, src_h))
+            src_w = min(lw, self.width() / scale_factor)
+            src_h = min(lh, self.height() / scale_factor)
+            if src_w > 0.0 and src_h > 0.0:
+                src_x = max(0.0, min(lw - src_w, cx - src_w * 0.5))
+                src_y = max(0.0, min(lh - src_h, cy - src_h * 0.5))
+                brush = QBrush(blurred)
+                transform = QTransform()
+                transform.scale(self.width() / (src_w * rx), self.height() / (src_h * ry))
+                transform.translate(-src_x * rx, -src_y * ry)
+                brush.setTransform(transform)
+                painter.fillPath(fill_path, brush)
 
         # 2. Translucent tinted glass body.
         fill_key = "glass_fill_low" if self.elevation == "low" else "glass_fill"
-        painter.fillRect(self.rect(), _rgba(p[fill_key]))
+        painter.fillPath(fill_path, _rgba(p[fill_key]))
 
         # 3. Diagonal skylight reflection sheen.
         sheen = QLinearGradient(0, 0, self.width() * 0.85, self.height())
         sheen.setColorAt(0.0, _rgba(p["glass_sheen_top"]))
-        sheen.setColorAt(0.38, QColor(255, 255, 255, 8))
+        sheen.setColorAt(0.38, QColor(255, 250, 245, 4 if p is PALETTES["dark"] else 8))
         sheen.setColorAt(0.72, QColor(255, 255, 255, 0))
         sheen.setColorAt(1.0, _rgba(p["glass_sheen_bottom"]))
-        painter.fillRect(self.rect(), sheen)
+        painter.fillPath(fill_path, sheen)
 
         # 4. Dynamic cursor-tracking specular glint.
         if backdrop is not None:
@@ -488,24 +504,17 @@ class GlassCard(QFrame):
                 spot.setColorAt(0.0, sc)
                 spot.setColorAt(0.5, QColor(sc.red(), sc.green(), sc.blue(), int(sc.alpha() * 0.25)))
                 spot.setColorAt(1.0, QColor(sc.red(), sc.green(), sc.blue(), 0))
-                painter.fillRect(self.rect(), spot)
+                painter.fillPath(fill_path, spot)
 
-        painter.restore()
-
-        # 5. Fresnel rim highlight border (bright icy top-left, soft warm/cool bottom-right).
+        # 5. Clean single anti-aliased Fresnel rim highlight border inset from outer edge.
         rim = QLinearGradient(0, 0, self.width() * 0.72, self.height())
         rim.setColorAt(0.0, _rgba(p["glass_rim_top"]))
-        rim.setColorAt(0.36, _rgba(p["glass_rim_mid"]))
-        rim.setColorAt(0.68, QColor(255, 255, 255, 10))
+        rim.setColorAt(0.38, _rgba(p["glass_rim_mid"]))
+        rim.setColorAt(0.70, QColor(255, 248, 240, 6 if p is PALETTES["dark"] else 10))
         rim.setColorAt(1.0, _rgba(p["glass_rim_bottom"]))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(rim, 1.15))
-        painter.drawPath(path)
-
-        # Crisp top edge glint arc inside the rim.
-        painter.setPen(QPen(_rgba(p["glass_rim_top"]), 0.9))
-        painter.drawLine(QPointF(rect.left() + self.radius, rect.top() + 0.8),
-                         QPointF(rect.right() - self.radius, rect.top() + 0.8))
+        painter.setPen(QPen(rim, 1.0))
+        painter.drawPath(border_path)
         painter.end()
 
 
@@ -520,29 +529,109 @@ class GlassInset(QFrame):
     def paintEvent(self, event):
         owner = _find_theme_owner(self)
         p = getattr(owner, "palette_values", PALETTES["light"])
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(rect, self.radius, self.radius)
+        fill_rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        fill_path = QPainterPath()
+        fill_path.addRoundedRect(fill_rect, self.radius, self.radius)
+        border_rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        border_path = QPainterPath()
+        border_path.addRoundedRect(border_rect, max(1.0, self.radius - 0.25), max(1.0, self.radius - 0.25))
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillPath(path, _rgba(p["inset_fill"]))
+        painter.fillPath(fill_path, _rgba(p["inset_fill"]))
 
-        # Inner top depth gradient gives tactile recessed curvature.
-        depth = QLinearGradient(0, 0, 0, min(22.0, rect.height()))
+        # Inner top depth gradient painted via fillPath for silky anti-aliased corners.
+        depth = QLinearGradient(0, fill_rect.top(), 0, fill_rect.top() + min(22.0, fill_rect.height()))
         sh = _rgba(p["inset_shadow"])
         depth.setColorAt(0.0, sh)
         depth.setColorAt(1.0, QColor(sh.red(), sh.green(), sh.blue(), 0))
-        painter.save()
-        painter.setClipPath(path)
-        painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), min(22.0, rect.height())), depth)
-        painter.restore()
+        painter.fillPath(fill_path, depth)
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(_rgba(p["inset_border"]), 1.0))
+        painter.drawPath(border_path)
+        painter.end()
+
+
+class BrandMark(QWidget):
+    """Crisp anti-aliased brand glyph replacing QLabel stylesheet corners."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("brandMark")
+        self.setFixedSize(34, 34)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 9.5, 9.5)
+        grad = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
+        grad.setColorAt(0.0, QColor("#f5855c"))
+        grad.setColorAt(1.0, QColor("#d6502a"))
+        painter.fillPath(path, grad)
+        gloss = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.top() + rect.height() * 0.52)
+        gloss.setColorAt(0.0, QColor(255, 255, 255, 58))
+        gloss.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.fillPath(path, gloss)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(255, 240, 232, 62), 1.0))
         painter.drawPath(path)
-        painter.setPen(QPen(_rgba(p["inset_highlight"]), 0.9))
-        painter.drawLine(QPointF(rect.left() + self.radius, rect.bottom() - 0.5),
-                         QPointF(rect.right() - self.radius, rect.bottom() - 0.5))
+        # Soft halo and pure white centered record dot.
+        cx, cy = rect.center().x(), rect.center().y()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(255, 255, 255, 54))
+        painter.drawEllipse(QPointF(cx, cy), 8.2, 8.2)
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(QPointF(cx, cy), 5.6, 5.6)
+        painter.end()
+
+
+class QRCodeWidget(QLabel):
+    """Anti-aliased QR container that swaps seamlessly to a recessed glass well when empty."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setObjectName("pairingCode")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFixedSize(116, 116)
+        self.setWordWrap(True)
+
+    def paintEvent(self, event):
+        owner = _find_theme_owner(self)
+        p = getattr(owner, "palette_values", PALETTES["light"])
+        dark = p is PALETTES["dark"]
+        pm = self.pixmap()
+        has_qr = pm is not None and not pm.isNull()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 14.0, 14.0)
+        if has_qr:
+            bg = QColor(p["qr_bg"])
+            border = QColor(255, 240, 224, 34) if dark else QColor(112, 96, 80, 34)
+        else:
+            bg = QColor("#161413") if dark else QColor("#f5efe7")
+            border = QColor(245, 230, 214, 22) if dark else QColor(112, 96, 80, 30)
+        painter.fillPath(path, bg)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(border, 1.0))
+        painter.drawPath(path)
+        if has_qr:
+            size = pm.deviceIndependentSize()
+            x = (self.width() - size.width()) * 0.5
+            y = (self.height() - size.height()) * 0.5
+            painter.drawPixmap(QPointF(x, y), pm)
+        else:
+            painter.setFont(self.font())
+            painter.setPen(QColor(p["muted"]))
+            painter.drawText(
+                self.rect().adjusted(8, 8, -8, -8),
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                self.text(),
+            )
         painter.end()
 
 
@@ -645,7 +734,7 @@ class SegmentedThemeBar(QFrame):
             self._animation = None
         if animate and self.isVisible() and animations_enabled() and abs(self._position - target) > 0.01:
             anim = self._animation = QVariantAnimation(self)
-            anim.setDuration(220)
+            anim.setDuration(250)
             anim.setStartValue(self._position)
             anim.setEndValue(target)
             anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -678,9 +767,9 @@ class SegmentedThemeBar(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.setPen(QPen(QColor(255, 255, 255, 34 if dark else 155), 1.0))
-        painter.setBrush(QColor(255, 255, 255, 16 if dark else 95))
+        outer = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        painter.setPen(QPen(QColor(56, 50, 45, 195) if dark else QColor(120, 104, 88, 36), 1.0))
+        painter.setBrush(QColor(24, 21, 19, 175) if dark else QColor(235, 228, 218, 128))
         painter.drawRoundedRect(outer, 10, 10)
 
         # Sliding elevated glass capsule pill beneath buttons.
@@ -689,21 +778,21 @@ class SegmentedThemeBar(QFrame):
         pill = QRectF(x, 3.0, slot_w, max(16.0, self.height() - 6.0))
         # Subtle elevation shadow.
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 72 if dark else 22))
-        painter.drawRoundedRect(pill.adjusted(0, 1.5, 0, 1.5), 7.5, 7.5)
-        # Pill glass fill & highlight rim.
+        painter.setBrush(QColor(0, 0, 0, 82 if dark else 22))
+        painter.drawRoundedRect(pill.adjusted(0, 1.2, 0, 1.2), 7.5, 7.5)
+        # Pill glass fill & warm subtle highlight rim.
         pill_grad = QLinearGradient(pill.left(), pill.top(), pill.left(), pill.bottom())
         if dark:
-            pill_grad.setColorAt(0.0, QColor(94, 86, 80, 226))
-            pill_grad.setColorAt(1.0, QColor(56, 51, 47, 214))
-            rim = QColor(255, 255, 255, 86)
+            pill_grad.setColorAt(0.0, QColor(72, 65, 59, 240))
+            pill_grad.setColorAt(1.0, QColor(48, 43, 39, 232))
+            rim = QColor(255, 238, 220, 38)
         else:
-            pill_grad.setColorAt(0.0, QColor(255, 255, 255, 245))
-            pill_grad.setColorAt(1.0, QColor(248, 244, 238, 225))
-            rim = QColor(255, 255, 255, 255)
+            pill_grad.setColorAt(0.0, QColor(255, 255, 255, 248))
+            pill_grad.setColorAt(1.0, QColor(248, 243, 236, 236))
+            rim = QColor(255, 255, 255, 220)
         painter.setBrush(pill_grad)
         painter.setPen(QPen(rim, 1.0))
-        painter.drawRoundedRect(pill, 7.5, 7.5)
+        painter.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), 7.0, 7.0)
         painter.end()
 
 
@@ -715,58 +804,79 @@ def card(margins=(18, 16, 18, 16), spacing=10, radius=18, elevation="default"):
     return frame, layout
 
 
-def icon(name, color, size=22):
-    app = QApplication.instance()
-    key = (name, str(color), size)
-    if app is not None and key in _ICON_CACHE:
-        return _ICON_CACHE[key]
-    pixmap = QPixmap(size * 2, size * 2)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
+def _draw_vector_icon(painter, name, color, rect):
+    """Draw crisp vector icons directly onto a 24x24 virtual canvas without Fusion graying."""
+    w, h = float(rect.width()), float(rect.height())
+    if w <= 0 or h <= 0:
+        return
+    side = min(w, h)
+    ox = rect.left() + (w - side) * 0.5
+    oy = rect.top() + (h - side) * 0.5
+    qcolor = QColor(color)
+    painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.scale(size / 11, size / 11)
-    painter.setPen(QPen(QColor(color), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    painter.setBrush(QColor(color))
-    if name in ("start", "logo"):
-        painter.drawEllipse(QRectF(5, 5, 12, 12))
+    painter.translate(ox, oy)
+    painter.scale(side / 24.0, side / 24.0)
+    if name == "logo":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(qcolor)
+        painter.drawEllipse(QRectF(5.5, 5.5, 13.0, 13.0))
+    elif name == "start":
+        ring = QColor(qcolor)
+        ring.setAlphaF(qcolor.alphaF() * 0.58)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(ring, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawEllipse(QPointF(12.0, 12.0), 8.2, 8.2)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(qcolor)
+        painter.drawEllipse(QPointF(12.0, 12.0), 4.9, 4.9)
     elif name == "stop":
-        painter.drawRoundedRect(QRectF(5.5, 5.5, 11, 11), 2.4, 2.4)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(qcolor)
+        painter.drawRoundedRect(QRectF(5.4, 5.4, 13.2, 13.2), 3.0, 3.0)
     elif name == "pause":
-        painter.drawRoundedRect(QRectF(5.5, 5, 3.8, 12), 1.2, 1.2)
-        painter.drawRoundedRect(QRectF(12.7, 5, 3.8, 12), 1.2, 1.2)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(qcolor)
+        painter.drawRoundedRect(QRectF(5.6, 4.6, 4.6, 14.8), 1.6, 1.6)
+        painter.drawRoundedRect(QRectF(13.8, 4.6, 4.6, 14.8), 1.6, 1.6)
     elif name == "resume":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(qcolor)
         path = QPainterPath()
-        path.moveTo(7, 4.5)
-        path.lineTo(17.5, 11)
-        path.lineTo(7, 17.5)
+        path.moveTo(7.0, 6.2)
+        path.quadTo(7.0, 4.6, 8.5, 5.4)
+        path.lineTo(18.0, 10.6)
+        path.quadTo(19.5, 12.0, 18.0, 13.4)
+        path.lineTo(8.5, 18.6)
+        path.quadTo(7.0, 19.4, 7.0, 17.8)
         path.closeSubpath()
         painter.drawPath(path)
     elif name == "check":
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(color), 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        painter.drawLine(QPointF(4.8, 11.4), QPointF(9.2, 15.8))
-        painter.drawLine(QPointF(9.2, 15.8), QPointF(17.2, 6.8))
+        painter.setPen(QPen(qcolor, 2.45, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawLine(QPointF(4.8, 12.5), QPointF(9.8, 17.5))
+        painter.drawLine(QPointF(9.8, 17.5), QPointF(19.4, 7.1))
     elif name == "sun":
-        painter.setBrush(QColor(color))
+        painter.setBrush(qcolor)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QRectF(7.6, 7.6, 6.8, 6.8))
-        painter.setPen(QPen(QColor(color), 1.55, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawEllipse(QPointF(12.0, 12.0), 4.2, 4.2)
+        painter.setPen(QPen(qcolor, 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         for i in range(8):
             painter.save()
-            painter.translate(11, 11)
+            painter.translate(12.0, 12.0)
             painter.rotate(i * 45)
-            painter.drawLine(QPointF(0, -6.2), QPointF(0, -8.8))
+            painter.drawLine(QPointF(0.0, -6.8), QPointF(0.0, -9.8))
             painter.restore()
     elif name == "moon":
-        painter.setBrush(QColor(color))
+        painter.setBrush(qcolor)
         painter.setPen(Qt.PenStyle.NoPen)
         outer = QPainterPath()
-        outer.addEllipse(QRectF(4.2, 4.0, 13.6, 13.6))
+        outer.addEllipse(QPointF(11.6, 12.4), 7.8, 7.8)
         cut = QPainterPath()
-        cut.addEllipse(QRectF(8.6, 2.2, 11.4, 11.4))
+        cut.addEllipse(QPointF(15.2, 8.8), 6.2, 6.2)
         painter.drawPath(outer.subtracted(cut))
         star = QPainterPath()
-        sx, sy, sr = 16.4, 5.2, 1.8
+        sx, sy, sr = 18.0, 5.8, 2.4
         star.moveTo(sx, sy - sr)
         star.quadTo(sx, sy, sx + sr, sy)
         star.quadTo(sx, sy, sx, sy + sr)
@@ -775,22 +885,96 @@ def icon(name, color, size=22):
         painter.drawPath(star)
     elif name == "settings":
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QRectF(5.5, 5.5, 11, 11))
-        painter.drawEllipse(QRectF(9, 9, 4, 4))
-        for i in range(8):
+        painter.setPen(QPen(qcolor, 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawEllipse(QPointF(12.0, 12.0), 4.5, 4.5)
+        painter.setPen(QPen(qcolor, 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for i in range(6):
             painter.save()
-            painter.translate(11, 11)
-            painter.rotate(i * 45)
-            painter.drawLine(0, -6.2, 0, -9.0)
+            painter.translate(12.0, 12.0)
+            painter.rotate(i * 60)
+            painter.drawLine(QPointF(0.0, -6.4), QPointF(0.0, -9.4))
             painter.restore()
     elif name == "copy":
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(QRectF(8, 7, 9.5, 11.5), 2, 2)
-        painter.drawLine(5, 14, 5, 4.5)
-        painter.drawLine(5, 4.5, 14, 4.5)
-    painter.end()
-    pixmap.setDevicePixelRatio(2)
-    result = QIcon(pixmap)
+        painter.setPen(QPen(qcolor, 1.95, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawRoundedRect(QRectF(8.6, 8.2, 10.8, 12.2), 2.3, 2.3)
+        back = QPainterPath()
+        back.moveTo(5.6, 15.2)
+        back.lineTo(5.6, 5.6)
+        back.quadTo(5.6, 4.2, 7.0, 4.2)
+        back.lineTo(15.2, 4.2)
+        painter.drawPath(back)
+    painter.restore()
+
+
+class _VectorIconEngine(QIconEngine):
+    """Real-time vector icon engine that avoids non-integer DPI blur and Fusion disabled dimming."""
+
+    def __init__(self, name, color):
+        super().__init__()
+        self._name = name
+        self._color = str(color)
+
+    def clone(self):
+        return _VectorIconEngine(self._name, self._color)
+
+    def paint(self, painter, rect, mode, state):
+        # Intentionally ignore QIcon.Mode.Disabled so buttons stay crisp with our semantic colors.
+        _draw_vector_icon(painter, self._name, self._color, QRectF(rect))
+
+    def pixmap(self, size, mode, state):
+        w = max(1, size.width())
+        h = max(1, size.height())
+        scale = 3
+        pm = QPixmap(w * scale, h * scale)
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        _draw_vector_icon(painter, self._name, self._color, QRectF(0, 0, w * scale, h * scale))
+        painter.end()
+        pm.setDevicePixelRatio(scale)
+        return pm
+
+
+def icon(name, color, size=22):
+    app = QApplication.instance()
+    key = (name, str(color), size)
+    if app is not None and key in _ICON_CACHE:
+        return _ICON_CACHE[key]
+    result = QIcon(_VectorIconEngine(name, color))
+    if app is not None:
+        _ICON_CACHE[key] = result
+    return result
+
+
+def app_icon():
+    """Multi-size rounded coral brand icon for window title bars and the Windows taskbar."""
+    app = QApplication.instance()
+    key = ("__app_icon__", "", 0)
+    if app is not None and key in _ICON_CACHE:
+        return _ICON_CACHE[key]
+    result = QIcon()
+    for sz in (16, 24, 32, 48, 64, 128):
+        pm = QPixmap(sz, sz)
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pad = sz * 0.04
+        rect = QRectF(pad, pad, sz - pad * 2, sz - pad * 2)
+        path = QPainterPath()
+        path.addRoundedRect(rect, sz * 0.27, sz * 0.27)
+        grad = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
+        grad.setColorAt(0.0, QColor("#f37c52"))
+        grad.setColorAt(1.0, QColor("#d6502a"))
+        painter.fillPath(path, grad)
+        gloss = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.top() + rect.height() * 0.5)
+        gloss.setColorAt(0.0, QColor(255, 255, 255, 56))
+        gloss.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.fillPath(path, gloss)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(QPointF(sz * 0.5, sz * 0.5), sz * 0.17, sz * 0.17)
+        painter.end()
+        result.addPixmap(pm)
     if app is not None:
         _ICON_CACHE[key] = result
     return result
@@ -801,6 +985,7 @@ class ToggleSwitch(QCheckBox):
         super().__init__()
         self.setFixedSize(42, 24)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self._knob_pos = 0.0
         self._animation = None
         self.toggled.connect(self._animate_to_state)
@@ -857,24 +1042,30 @@ class ToggleSwitch(QCheckBox):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        track = QRectF(1, 2, 40, 20)
-        off_c = QColor(255, 255, 255, 28) if dark else QColor(112, 96, 80, 48)
-        on_c = QColor(p["text_secondary"]) if not dark else QColor(235, 228, 218, 224)
+        track = QRectF(1.0, 2.0, 40.0, 20.0)
+        off_c = QColor(42, 38, 34, 210) if dark else QColor(112, 96, 80, 48)
+        on_c = QColor(p["text_secondary"]) if not dark else QColor(232, 224, 214, 232)
         track_c = QColor(
             round(off_c.red() + (on_c.red() - off_c.red()) * t),
             round(off_c.green() + (on_c.green() - off_c.green()) * t),
             round(off_c.blue() + (on_c.blue() - off_c.blue()) * t),
             round(off_c.alpha() + (on_c.alpha() - off_c.alpha()) * t),
         )
+        hovered = self.underMouse() and self.isEnabled()
+        border_c = (
+            QColor(78, 70, 62, 220) if hovered else QColor(58, 52, 46, 200)
+        ) if dark else (
+            QColor(112, 96, 80, 82) if hovered else QColor(112, 96, 80, 46)
+        )
         painter.setBrush(track_c)
-        painter.setPen(QPen(QColor(255, 255, 255, 42 if dark else 140), 0.9))
-        painter.drawRoundedRect(track, 10, 10)
+        painter.setPen(QPen(border_c, 1.0))
+        painter.drawRoundedRect(track, 10.0, 10.0)
 
         knob_x = 3.5 + t * 19.0
         knob_rect = QRectF(knob_x, 4.5, 15.0, 15.0)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 80 if dark else 40))
-        painter.drawEllipse(knob_rect.adjusted(0, 1.2, 0, 1.2))
+        painter.setBrush(QColor(0, 0, 0, 86 if dark else 40))
+        painter.drawEllipse(knob_rect.adjusted(0, 1.0, 0, 1.0))
         knob_grad = QLinearGradient(knob_rect.left(), knob_rect.top(), knob_rect.left(), knob_rect.bottom())
         if dark and t > 0.5:
             knob_grad.setColorAt(0.0, QColor("#2c2824"))
@@ -887,8 +1078,8 @@ class ToggleSwitch(QCheckBox):
 
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(p["accent"]), 1.3))
-            painter.drawRoundedRect(QRectF(0.6, 0.8, 40.8, 22.4), 11.2, 11.2)
+            painter.setPen(QPen(QColor(p["accent"]), 1.25))
+            painter.drawRoundedRect(QRectF(1.0, 1.0, 40.0, 22.0), 11.0, 11.0)
         painter.end()
 
 
@@ -896,6 +1087,7 @@ class ChoiceCheck(QCheckBox):
     def __init__(self, title):
         super().__init__(title)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self._dimmed = False
 
     def set_dimmed(self, dimmed):
@@ -910,30 +1102,31 @@ class ChoiceCheck(QCheckBox):
         owner = _find_theme_owner(self)
         p = getattr(owner, "palette_values", PALETTES["light"])
         dark = p is PALETTES["dark"]
+        hovered = self.underMouse() and self.isEnabled()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        y = (self.height() - 17) / 2
-        box = QRectF(0.8, y, 17, 17)
+        y = round((self.height() - 17.0) * 0.5)
+        box = QRectF(1.0, y, 17.0, 17.0)
         if self.isChecked():
-            fill = QColor(255, 255, 255, 26) if dark else QColor(255, 253, 250, 220)
-            border = p["line"] if self._dimmed else p["line_strong"]
+            fill = QColor("#2c2824") if dark else QColor(255, 253, 250, 228)
+            border = p["line"] if self._dimmed else (p["accent"] if hovered else p["line_strong"])
         else:
-            fill = QColor(0, 0, 0, 56) if dark else QColor(255, 252, 248, 128)
-            border = p["line"]
-        painter.setPen(QPen(QColor(border), 1.1))
+            fill = QColor("#171513") if dark else QColor(255, 252, 248, 136)
+            border = p["line_strong"] if hovered else p["line"]
+        painter.setPen(QPen(QColor(border), 1.0))
         painter.setBrush(fill)
-        painter.drawRoundedRect(box, 5.5, 5.5)
+        painter.drawRoundedRect(box, 5.0, 5.0)
         if self.isChecked():
-            check_color = p["disabled"] if self._dimmed else p["text"]
-            painter.setPen(QPen(QColor(check_color), 1.85, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.drawLine(QPointF(4.8, y + 8.6), QPointF(7.8, y + 11.7))
-            painter.drawLine(QPointF(7.8, y + 11.7), QPointF(13.6, y + 5.6))
+            check_color = p["disabled_icon"] if self._dimmed else p["text"]
+            painter.setPen(QPen(QColor(check_color), 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            painter.drawLine(QPointF(5.0, y + 8.6), QPointF(8.0, y + 11.7))
+            painter.drawLine(QPointF(8.0, y + 11.7), QPointF(13.8, y + 5.6))
         painter.setPen(QColor(p["muted"] if self._dimmed else p["text"]))
         painter.drawText(self.rect().adjusted(25, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(p["accent"]), 1.1))
-            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
+            painter.setPen(QPen(QColor(p["accent"]), 1.0))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75), 6.0, 6.0)
         painter.end()
 
 
@@ -964,10 +1157,21 @@ class NumberField(QFrame):
             button.setAutoRepeat(True)
             button.setAutoRepeatDelay(350)
             button.setAutoRepeatInterval(90)
+            button.installEventFilter(self)
             button.clicked.connect(lambda checked=False, n=step: spin.stepBy(n))
             row.addWidget(button)
         spin.valueChanged.connect(self._update_buttons)
         self._update_buttons()
+
+    def _sync_focus(self):
+        try:
+            focused = self.isEnabled() and any(w.hasFocus() for w in (self.spin, self.minus, self.plus))
+            if self.property("focused") != focused:
+                self.setProperty("focused", focused)
+                self.style().unpolish(self)
+                self.style().polish(self)
+        except RuntimeError:
+            pass
 
     def _update_buttons(self):
         can_dec = self.spin.value() > self.spin.minimum()
@@ -978,13 +1182,16 @@ class NumberField(QFrame):
         self.plus.setEnabled(can_inc)
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.Type.Wheel and not self.spin.hasFocus():
+        if watched is self.spin and event.type() == QEvent.Type.Wheel and not self.spin.hasFocus():
             event.ignore()
             return True
-        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
-            self.setProperty("focused", event.type() == QEvent.Type.FocusIn and self.isEnabled())
-            self.style().unpolish(self)
-            self.style().polish(self)
+        if event.type() == QEvent.Type.FocusIn:
+            if self.isEnabled() and self.property("focused") != True:
+                self.setProperty("focused", True)
+                self.style().unpolish(self)
+                self.style().polish(self)
+        elif event.type() == QEvent.Type.FocusOut:
+            QTimer.singleShot(0, self, self._sync_focus)
         return super().eventFilter(watched, event)
 
     def changeEvent(self, event):
@@ -1020,18 +1227,37 @@ class PasswordField(QFrame):
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle.setAccessibleName("显示或隐藏 OBS 密码")
         self.toggle.setToolTip("显示或隐藏密码")
+        self.toggle.installEventFilter(self)
         self.toggle.toggled.connect(self._on_toggled)
+        self.toggle.clicked.connect(self._refocus_after_click)
         row.addWidget(self.toggle)
 
     def _on_toggled(self, visible):
         self.edit.setEchoMode(QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password)
         self.toggle.setText("隐藏" if visible else "显示")
 
+    def _refocus_after_click(self):
+        if self.isEnabled() and self.edit.isEnabled():
+            self.edit.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _sync_focus(self):
+        try:
+            focused = self.isEnabled() and any(w.hasFocus() for w in (self.edit, self.toggle))
+            if self.property("focused") != focused:
+                self.setProperty("focused", focused)
+                self.style().unpolish(self)
+                self.style().polish(self)
+        except RuntimeError:
+            pass
+
     def eventFilter(self, watched, event):
-        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
-            self.setProperty("focused", event.type() == QEvent.Type.FocusIn and self.isEnabled())
-            self.style().unpolish(self)
-            self.style().polish(self)
+        if event.type() == QEvent.Type.FocusIn:
+            if self.isEnabled() and self.property("focused") != True:
+                self.setProperty("focused", True)
+                self.style().unpolish(self)
+                self.style().polish(self)
+        elif event.type() == QEvent.Type.FocusOut:
+            QTimer.singleShot(0, self, self._sync_focus)
         return super().eventFilter(watched, event)
 
     def changeEvent(self, event):
@@ -1241,6 +1467,7 @@ class MonitorApp(QMainWindow):
         self._copy_confirmed = False
         self._ambient_phase = 0.0
         self._ambient_mode = "offline"
+        self._last_pointer_points = {}
         self._copy_link_timer = QTimer(self)
         self._copy_link_timer.setSingleShot(True)
         self._copy_link_timer.timeout.connect(self._reset_copy_link_feedback)
@@ -1251,7 +1478,7 @@ class MonitorApp(QMainWindow):
         self._ambient_timer = QTimer(self)
         self._ambient_timer.timeout.connect(self._step_ambient)
         self.setWindowTitle("OBS Monitor · 录制工作台")
-        self.setWindowIcon(icon("logo", PALETTES["light"]["primary"]))
+        self.setWindowIcon(app_icon())
         self.setWindowFlags(
             Qt.WindowType.Window
             | Qt.WindowType.WindowMinimizeButtonHint
@@ -1281,10 +1508,9 @@ class MonitorApp(QMainWindow):
             return
         self._ambient_phase = (self._ambient_phase + 0.018) % (math.pi * 2.0)
         self.workspace.set_ambient_state(phase=self._ambient_phase)
-        if self.settings_window is not None and self.settings_window.isVisible():
-            self.settings_window.backdrop.set_ambient_state(phase=self._ambient_phase)
-        if self.activity_window is not None and self.activity_window.isVisible():
-            self.activity_window.backdrop.set_ambient_state(phase=self._ambient_phase)
+        for dlg in (self.settings_window, self.activity_window, self.help_window):
+            if isinstance(dlg, GlassDialog) and dlg.isVisible():
+                dlg.backdrop.set_ambient_state(phase=self._ambient_phase)
 
     def _apply_fixed_window_size(self, available=None):
         if available is None:
@@ -1306,10 +1532,7 @@ class MonitorApp(QMainWindow):
         # Header
         header = QHBoxLayout()
         header.setSpacing(10)
-        self.brand_mark = QLabel()
-        self.brand_mark.setObjectName("brandMark")
-        self.brand_mark.setFixedSize(34, 34)
-        self.brand_mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.brand_mark = BrandMark()
         header.addWidget(self.brand_mark)
         brand = QVBoxLayout()
         brand.setSpacing(0)
@@ -1334,11 +1557,13 @@ class MonitorApp(QMainWindow):
         self.theme_bar = SegmentedThemeBar()
         self.theme_buttons = self.theme_bar.buttons
         for theme, button in self.theme_buttons.items():
+            button.setIconSize(QSize(15, 15))
             button.clicked.connect(lambda checked=False, value=theme: self.apply_theme(value))
         header.addWidget(self.theme_bar)
 
         self.settings_button = QPushButton("设置")
         self.settings_button.setProperty("kind", "quiet")
+        self.settings_button.setIconSize(QSize(15, 15))
         self.settings_button.setFixedHeight(31)
         self.settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_button.clicked.connect(self.open_settings)
@@ -1440,7 +1665,7 @@ class MonitorApp(QMainWindow):
             button.setProperty("pending", "false")
             button.setAccessibleName(LABELS[action])
             button.setToolTip(LABELS[action])
-            button.setIconSize(QSize(14, 14))
+            button.setIconSize(QSize(15, 15))
             button.setFixedHeight(40)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -1487,6 +1712,9 @@ class MonitorApp(QMainWindow):
         open_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Return), self.activity_list)
         open_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         open_shortcut.activated.connect(self.open_activity_log)
+        open_enter_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Enter), self.activity_list)
+        open_enter_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        open_enter_shortcut.activated.connect(self.open_activity_log)
         layout.addWidget(self.activity_list, 1)
 
         self.activity_empty_label = text("暂无活动记录", "small")
@@ -1508,11 +1736,7 @@ class MonitorApp(QMainWindow):
         qr_holder = QHBoxLayout()
         qr_holder.setContentsMargins(0, 2, 0, 2)
         qr_holder.addStretch()
-        self.qr_label = QLabel("手机遥控未启动")
-        self.qr_label.setObjectName("pairingCode")
-        self.qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qr_label.setFixedSize(116, 116)
-        self.qr_label.setWordWrap(True)
+        self.qr_label = QRCodeWidget("手机遥控未启动")
         qr_holder.addWidget(self.qr_label)
         qr_holder.addStretch()
         layout.addLayout(qr_holder)
@@ -1531,6 +1755,7 @@ class MonitorApp(QMainWindow):
 
         self.copy_button = QPushButton("复制链接")
         self.copy_button.setFixedHeight(32)
+        self.copy_button.setIconSize(QSize(15, 15))
         self.copy_button.setProperty("kind", "secondary")
         self.copy_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_button.clicked.connect(self.copy_link)
@@ -1586,6 +1811,7 @@ class MonitorApp(QMainWindow):
             preview.setProperty("kind", "preview")
             preview.setToolTip(f"试听{title}提示音")
             preview.setAccessibleName(f"试听{title}提示音")
+            preview.setIconSize(QSize(12, 12))
             preview.setFixedSize(26, 22)
             preview.setCursor(Qt.CursorShape.PointingHandCursor)
             preview.clicked.connect(lambda checked=False, value=action: self._preview(value))
@@ -1619,13 +1845,13 @@ class MonitorApp(QMainWindow):
 
     def _update_copy_icon(self):
         p = getattr(self, "palette_values", PALETTES["light"])
-        color = p["primary"] if self.copy_button.isEnabled() else p["disabled"]
+        color = p["primary"] if self.copy_button.isEnabled() else p["disabled_icon"]
         name = "check" if (self._copy_confirmed and self.copy_button.isEnabled()) else "copy"
-        self.copy_button.setIcon(icon(name, color, 16))
+        self.copy_button.setIcon(icon(name, color, 15))
 
     def _action_icon_color(self, action, enabled, p):
         if not enabled:
-            return p["primary"] if self._pending_action == action else p["disabled"]
+            return p["primary"] if self._pending_action == action else p["disabled_icon"]
         if action == "start":
             return p["on_primary"]
         if action == "stop":
@@ -1668,34 +1894,33 @@ class MonitorApp(QMainWindow):
             QApplication.instance().styleHints().setColorScheme(
                 Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light
             )
-        glass_ctrl = "rgba(255,255,255,0.08)" if dark else "rgba(255,254,251,0.78)"
-        glass_ctrl_hover = "rgba(255,255,255,0.14)" if dark else "rgba(255,254,251,0.96)"
-        glass_field = "rgba(12,11,10,0.46)" if dark else "rgba(255,252,247,0.68)"
-        glass_disabled = "rgba(255,255,255,0.04)" if dark else "rgba(120,104,88,0.08)"
-        glass_line = "rgba(255,255,255,0.14)" if dark else "rgba(112,96,80,0.15)"
-        glass_line_strong = "rgba(255,255,255,0.28)" if dark else "rgba(112,96,80,0.28)"
-        pill_bg = "rgba(255,255,255,0.06)" if dark else "rgba(255,253,249,0.68)"
-        divider_bg = "rgba(255,255,255,0.09)" if dark else "rgba(112,96,80,0.13)"
+        # Use warm solid/low-contrast charcoal tones in dark mode to eliminate white fringe on rounded borders.
+        glass_ctrl = "#25221f" if dark else "rgba(255,254,251,0.78)"
+        glass_ctrl_hover = "#302c28" if dark else "rgba(255,254,251,0.96)"
+        glass_field = "#141211" if dark else "rgba(255,252,247,0.68)"
+        glass_disabled = "#1d1a18" if dark else "rgba(120,104,88,0.08)"
+        glass_line = "#322d29" if dark else "rgba(112,96,80,0.16)"
+        glass_line_strong = "#4a433d" if dark else "rgba(112,96,80,0.28)"
+        pill_bg = "#211e1b" if dark else "rgba(255,253,249,0.72)"
+        divider_bg = "rgba(245,232,218,0.08)" if dark else "rgba(112,96,80,0.13)"
         start_bg = (
-            "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(248,144,104,0.28),stop:1 rgba(232,102,60,0.16))"
+            "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #3a2219,stop:1 #2b1913)"
             if dark
             else "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #f0764d,stop:1 #dc5530)"
         )
         start_hover = (
-            "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(250,156,118,0.38),stop:1 rgba(238,116,74,0.24))"
+            "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #482a1f,stop:1 #361f17)"
             if dark
             else "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #e56a41,stop:1 #cb4a26)"
         )
-        qr_border = "rgba(255,255,255,0.24)" if dark else glass_line
-        danger_hover_bg = "rgba(255,90,116,0.12)" if dark else "rgba(207,55,70,0.08)"
-        danger_hover_bd = "rgba(255,90,116,0.46)" if dark else "rgba(207,55,70,0.38)"
-        pause_bg = "rgba(243,192,100,0.12)" if dark else "rgba(255,252,246,0.82)"
-        pause_hover = "rgba(243,192,100,0.22)" if dark else "rgba(251,238,214,0.92)"
-        resume_bg = "rgba(126,192,242,0.15)" if dark else "rgba(38,111,161,0.11)"
-        resume_hover = "rgba(126,192,242,0.24)" if dark else "rgba(38,111,161,0.18)"
-        stop_bg = "rgba(255,90,116,0.13)" if dark else "rgba(255,248,248,0.84)"
-        stop_hover = "rgba(255,90,116,0.23)" if dark else "rgba(252,232,236,0.94)"
-        brand_grad = "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #f58860,stop:1 #d9542e)"
+        danger_hover_bg = "#381c22" if dark else "rgba(207,55,70,0.08)"
+        danger_hover_bd = "#7f3643" if dark else "rgba(207,55,70,0.38)"
+        pause_bg = "#2b2316" if dark else "rgba(255,252,246,0.82)"
+        pause_hover = "#392e1b" if dark else "rgba(251,238,214,0.92)"
+        resume_bg = "#172533" if dark else "rgba(38,111,161,0.11)"
+        resume_hover = "#1e3245" if dark else "rgba(38,111,161,0.18)"
+        stop_bg = "#30191e" if dark else "rgba(255,248,248,0.84)"
+        stop_hover = "#402028" if dark else "rgba(252,232,236,0.94)"
         msg_bg = p["surface"]
 
         self.setStyleSheet(f"""
@@ -1715,15 +1940,14 @@ QLabel[role='metric'] {{font-family:'Segoe UI Variable Display','Segoe UI';font-
 QLabel[role='metricSmall'] {{font-family:'Segoe UI Variable Display','Segoe UI';font-size:19px;font-weight:600;}}
 QLabel[role='badge'] {{border-radius:12px;padding:3px 10px;background:{pill_bg};border:1px solid {glass_line};font-size:11px;font-weight:600;color:{p['muted']};}}
 QLabel[role='pill'] {{border-radius:10px;padding:2px 8px;background:{pill_bg};border:1px solid {glass_line};font-size:11px;color:{p['muted']};}}
-#brandMark {{background:{brand_grad};border-radius:10px;border:1px solid rgba(255,255,255,0.34);}}
-#pairingCode {{background:{p['qr_bg']};border:1px solid {qr_border};border-radius:14px;color:{p['muted']};font-size:11px;padding:4px;}}
+QLabel[role='stepNum'] {{border-radius:11px;padding:0;background:{pill_bg};border:1px solid {glass_line};font-size:11px;font-weight:700;color:{p['primary']};}}
 #divider {{background:{divider_bg};}}
 #themeGroup {{background:transparent;border:0;}}
 QPushButton {{border:1px solid {glass_line};border-radius:10px;padding:5px 10px;background:{glass_ctrl};color:{p['text']};}}
 QPushButton:hover {{background:{glass_ctrl_hover};border-color:{glass_line_strong};}}
 QPushButton:pressed {{background:{glass_disabled};}}
 QPushButton:focus {{border:1px solid {p['accent']};}}
-QPushButton[kind='quiet'] {{border:1px solid transparent;border-radius:10px;background:transparent;padding:4px 9px;color:{p['muted']};}}
+QPushButton[kind='quiet'] {{border:1px solid transparent;border-radius:10px;background:transparent;padding:4px 9px;color:{p['text_secondary'] if not dark else p['muted']};}}
 QPushButton[kind='quiet']:hover {{background:{glass_ctrl};border-color:{glass_line};color:{p['text']};}}
 QPushButton[kind='inline'] {{border:1px solid transparent;background:transparent;padding:1px 8px;border-radius:7px;color:{p['muted']};font-size:11px;}}
 QPushButton[kind='inline']:hover {{background:{glass_ctrl};border-color:{glass_line};color:{p['text']};}}
@@ -1734,7 +1958,7 @@ QPushButton[kind='outline']:disabled {{color:{p['disabled']};background:{glass_d
 QPushButton[kind='dangerOutline'] {{border:1px solid {glass_line};border-radius:10px;background:{glass_ctrl};color:{p['text_secondary']};font-size:12px;}}
 QPushButton[kind='dangerOutline']:hover {{background:{danger_hover_bg};border-color:{danger_hover_bd};color:{p['red']};}}
 QPushButton[kind='dangerOutline']:disabled {{color:{p['disabled']};background:{glass_disabled};border-color:{glass_line};}}
-QPushButton[kind='theme'] {{border:0;background:transparent;padding:2px 4px;color:{p['muted']};font-size:11px;border-radius:7px;}}
+QPushButton[kind='theme'] {{border:0;background:transparent;padding:2px 4px;color:{p['text_secondary'] if not dark else p['muted']};font-size:11px;border-radius:7px;}}
 QPushButton[kind='theme']:hover {{background:transparent;color:{p['text']};}}
 QPushButton[kind='theme']:checked {{background:transparent;color:{p['primary']};font-weight:600;}}
 QPushButton[kind='action'] {{border-radius:12px;font-size:12px;font-weight:600;padding:6px 10px;}}
@@ -1747,7 +1971,7 @@ QPushButton[action='resume']:hover {{background:{resume_hover};border-color:{p['
 QPushButton[action='stop'] {{background:{stop_bg};border:1px solid {p['red']};color:{p['red']};}}
 QPushButton[action='stop']:hover {{background:{stop_hover};border-color:{p['red']};}}
 QPushButton[kind='action']:disabled {{color:{p['disabled']};background:{glass_disabled};border:1px solid {glass_line};}}
-QPushButton[kind='action'][pending='true']:disabled {{color:{p['text']};background:{p['primary_soft']};border:1.4px solid {p['primary']};}}
+QPushButton[kind='action'][pending='true']:disabled {{color:{p['text']};background:{p['primary_soft']};border:1px solid {p['primary']};}}
 QPushButton[kind='secondary'] {{background:{p['primary_soft']};color:{p['primary']};border:1px solid {glass_line};border-radius:10px;font-weight:600;font-size:12px;}}
 QPushButton[kind='secondary']:hover {{border-color:{p['primary']};}}
 QPushButton[kind='secondary']:disabled {{background:{glass_disabled};color:{p['disabled']};border-color:{glass_line};}}
@@ -1761,6 +1985,7 @@ QComboBox:hover, QLineEdit:hover {{border-color:{glass_line_strong};}}
 QComboBox:focus, QLineEdit:focus {{border-color:{p['accent']};}}
 QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{background:{glass_disabled};color:{p['disabled']};}}
 QFrame[kind='numberField'] {{background:{glass_field};border:1px solid {glass_line};border-radius:9px;}}
+QFrame[kind='numberField']:hover:!disabled {{border-color:{glass_line_strong};}}
 QFrame[kind='numberField']:disabled {{background:{glass_disabled};color:{p['disabled']};}}
 QFrame[kind='numberField'][focused='true'] {{border-color:{p['accent']};}}
 QFrame[kind='numberField'] QSpinBox, QFrame[kind='numberField'] QDoubleSpinBox, QFrame[kind='numberField'] QLineEdit {{background:transparent;border:0;padding:0 5px;min-height:24px;}}
@@ -1778,8 +2003,8 @@ QToolButton[kind='reveal']:pressed, QToolButton[kind='reveal']:checked {{backgro
 QToolButton[kind='reveal']:focus {{border-color:{p['accent']};}}
 QComboBox::drop-down {{border:0;width:24px;background:transparent;}}
 QComboBox::down-arrow {{image:none;width:0;height:0;}}
-QComboBox QAbstractItemView {{background:{p['surface']};color:{p['text']};selection-background-color:{p['subtle']};border:1px solid {p['line_strong']};border-radius:8px;padding:3px;}}
-QMenu {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};border-radius:10px;padding:4px;}}
+QComboBox QAbstractItemView {{background:{p['surface']};color:{p['text']};selection-background-color:{p['subtle']};border:1px solid {p['line_strong']};border-radius:0px;padding:3px;}}
+QMenu {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};border-radius:0px;padding:4px;}}
 QMenu::item {{padding:6px 14px;border-radius:6px;font-size:12px;}}
 QMenu::item:selected {{background:{p['subtle']};}}
 QMenu::item:disabled {{color:{p['disabled']};}}
@@ -1790,24 +2015,26 @@ QListWidget#activityList, QListWidget#activityDialogList {{background:transparen
 QScrollBar:vertical {{background:transparent;width:5px;margin:2px 0;}}
 QScrollBar::handle:vertical {{background:{p['line_strong']};border-radius:2px;min-height:24px;}}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0;}}
-QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};padding:5px 9px;border-radius:8px;}}
+QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line_strong']};padding:5px 9px;border-radius:0px;}}
 """)
-        self.brand_mark.setPixmap(icon("logo", "#ffffff", 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
+        self.brand_mark.update()
+        self.qr_label.update()
+        inactive_theme_color = p["muted"] if dark else "#4e453d"
         for name, b in self.theme_buttons.items():
             b.setChecked(name == theme)
-            b.setIcon(icon("sun" if name == "light" else "moon", p["primary"] if name == theme else p["muted"], 15))
+            b.setIcon(icon("sun" if name == "light" else "moon", p["primary"] if name == theme else inactive_theme_color, 15))
         self.theme_bar.set_active_theme(theme, animate=bool(previous and previous is not PALETTES[theme]))
-        self.settings_button.setIcon(icon("settings", p["muted"], 16))
+        self.settings_button.setIcon(icon("settings", p["muted"] if dark else p["text_secondary"], 15))
         self._update_copy_icon()
         for action, b in self.action_buttons.items():
-            b.setIcon(icon(action, self._action_icon_color(action, b.isEnabled(), p)))
+            b.setIcon(icon(action, self._action_icon_color(action, b.isEnabled(), p), 15))
+        preview_color = p["muted"] if dark else "#5a5047"
         for b in self.preview_buttons.values():
-            b.setIcon(icon("resume", p["muted"], 13))
+            b.setIcon(icon("resume", preview_color, 12))
         self.workspace.invalidate()
-        if self.settings_window is not None:
-            self.settings_window.refresh_backdrop()
-        if self.activity_window is not None:
-            self.activity_window.refresh_backdrop()
+        for dlg in (self.settings_window, self.activity_window, self.help_window):
+            if isinstance(dlg, GlassDialog):
+                dlg.refresh_backdrop()
         self.activity_list.viewport().update()
         if self._activity_dialog_list is not None:
             self._activity_dialog_list.viewport().update()
@@ -1893,15 +2120,53 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         super().leaveEvent(event)
 
     def eventFilter(self, watched, event):
-        if watched is self and event.type() == QEvent.Type.DevicePixelRatioChange:
-            if hasattr(self, "palette_values"):
-                self.brand_mark.setPixmap(icon("logo", "#ffffff", 20).pixmap(QSize(20, 20), self.devicePixelRatioF()))
+        etype = event.type()
+        if watched is self and etype == QEvent.Type.DevicePixelRatioChange:
+            if hasattr(self, "workspace"):
+                self.workspace.invalidate()
+            if hasattr(self, "brand_mark"):
+                self.brand_mark.update()
             self._refresh_qr()
+        elif etype == QEvent.Type.MouseMove and not self.closed and isinstance(watched, QWidget):
+            try:
+                top = watched.window()
+                backdrop = None
+                if top is self and hasattr(self, "workspace"):
+                    backdrop = self.workspace
+                elif isinstance(top, GlassDialog) and top.parentWidget() is self and top.isVisible():
+                    backdrop = top.backdrop
+                if backdrop is not None and backdrop.isVisible():
+                    pos = watched.mapTo(backdrop, event.position().toPoint())
+                    prev = self._last_pointer_points.get(backdrop)
+                    if prev is None or abs(pos.x() - prev.x()) >= 2 or abs(pos.y() - prev.y()) >= 2:
+                        self._last_pointer_points[backdrop] = pos
+                        backdrop.set_pointer_pos(pos)
+            except RuntimeError:
+                pass
         elif isinstance(watched, (QMainWindow, QDialog)) and (watched is self or self.isAncestorOf(watched)):
-            if event.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate):
+            if etype in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate):
+                if etype == QEvent.Type.WindowDeactivate and not self.closed:
+                    try:
+                        backdrop = self.workspace if watched is self else getattr(watched, "backdrop", None)
+                        if backdrop is not None:
+                            self._last_pointer_points.pop(backdrop, None)
+                            backdrop.set_pointer_pos(None)
+                    except RuntimeError:
+                        pass
                 self._sync_title_bars(self._title_colors, force=True)
                 QTimer.singleShot(0, self, lambda: self._sync_title_bars(self._title_colors, force=True))
-            elif event.type() == QEvent.Type.Close:
+            elif etype == QEvent.Type.Leave and not self.closed:
+                try:
+                    backdrop = self.workspace if watched is self else getattr(watched, "backdrop", None)
+                    if backdrop is not None:
+                        self._last_pointer_points.pop(backdrop, None)
+                        backdrop.set_pointer_pos(None)
+                except RuntimeError:
+                    pass
+            elif etype == QEvent.Type.Close:
+                backdrop = getattr(watched, "backdrop", None)
+                if backdrop is not None:
+                    self._last_pointer_points.pop(backdrop, None)
                 self._clear_window_title_cache(watched)
         return super().eventFilter(watched, event)
 
@@ -2130,7 +2395,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         top.addWidget(copy_all)
 
         clear_btn = self._activity_dialog_clear = QPushButton("清空")
-        clear_btn.setProperty("kind", "outline")
+        clear_btn.setProperty("kind", "dangerOutline")
         clear_btn.setFixedHeight(30)
         clear_btn.setAutoDefault(False)
         clear_btn.setDefault(False)
@@ -2211,10 +2476,10 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
             else "●  正在连接" if connecting
             else "●  OBS 未连接",
         )
-        badge_idle_bg = "rgba(255,255,255,0.06)" if dark else "rgba(120,104,88,0.11)"
-        badge_idle_border = "rgba(255,255,255,0.13)" if dark else "rgba(112,96,80,0.14)"
-        badge_live_bg = "rgba(126,192,242,0.16)" if dark else "rgba(38,111,161,0.12)"
-        badge_live_border = "rgba(126,192,242,0.38)" if dark else "rgba(38,111,161,0.30)"
+        badge_idle_bg = "#23201d" if dark else "rgba(120,104,88,0.11)"
+        badge_idle_border = "#332e2a" if dark else "rgba(112,96,80,0.15)"
+        badge_live_bg = "#172736" if dark else "rgba(38,111,161,0.12)"
+        badge_live_border = "#2d5170" if dark else "rgba(38,111,161,0.30)"
         self._set_cached_style(
             "connection",
             self.connection_label,
@@ -2227,18 +2492,17 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         ambient_mode = "paused" if mode == "amber" else "live" if mode == "red" else "ready" if mode == "accent" else "offline"
         self._ambient_mode = ambient_mode
         self.workspace.set_ambient_state(mode=ambient_mode)
-        if self.settings_window is not None and self.settings_window.isVisible():
-            self.settings_window.backdrop.set_ambient_state(mode=ambient_mode)
-        if self.activity_window is not None and self.activity_window.isVisible():
-            self.activity_window.backdrop.set_ambient_state(mode=ambient_mode)
+        for dlg in (self.settings_window, self.activity_window, self.help_window):
+            if isinstance(dlg, GlassDialog) and dlg.isVisible():
+                dlg.backdrop.set_ambient_state(mode=ambient_mode)
         state_bg_map = {
-            "amber": "rgba(243,192,100,0.15)" if dark else "rgba(196,120,24,0.13)",
-            "red": "rgba(255,90,116,0.16)" if dark else "rgba(207,55,70,0.12)",
+            "amber": "#2d2415" if dark else "rgba(196,120,24,0.13)",
+            "red": "#341920" if dark else "rgba(207,55,70,0.12)",
             "accent": badge_live_bg,
         }
         state_bd_map = {
-            "amber": "rgba(243,192,100,0.42)" if dark else "rgba(196,120,24,0.34)",
-            "red": "rgba(255,90,116,0.44)" if dark else "rgba(207,55,70,0.34)",
+            "amber": "#6c5328" if dark else "rgba(196,120,24,0.34)",
+            "red": "#752c3b" if dark else "rgba(207,55,70,0.34)",
             "accent": badge_live_border,
         }
         self._set_label_text(self.state_label, "●  " + state["state_text"])
@@ -2313,7 +2577,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 b.style().polish(b)
             if b.isEnabled() != enabled or pending_changed:
                 b.setEnabled(enabled)
-                b.setIcon(icon(action, self._action_icon_color(action, enabled, p)))
+                b.setIcon(icon(action, self._action_icon_color(action, enabled, p), 15))
         if self._busy and self._pending_action in LABELS:
             cmd_text = f"正在确认{LABELS[self._pending_action]}…"
         elif self._busy or state["busy"]:
@@ -2768,6 +3032,11 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         scroll_layout.addWidget(remote_card)
         scroll_layout.addStretch()
         scroll.setWidget(scroll_content)
+        def _refresh_scroll_glass():
+            dialog.backdrop.update()
+            obs_card.update()
+            remote_card.update()
+        scroll.verticalScrollBar().valueChanged.connect(_refresh_scroll_glass)
         layout.addWidget(scroll, 1)
 
         footer_actions = QVBoxLayout()
@@ -2876,27 +3145,75 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
     def show_help(self):
         if self.help_window:
+            self.help_window.backdrop.set_ambient_state(mode=self._ambient_mode, phase=self._ambient_phase)
+            self.help_window.refresh_backdrop()
             if not self.help_window.isVisible():
                 self.help_window.show()
             self.help_window.raise_()
             self.help_window.activateWindow()
             return
-        dialog = self.help_window = QMessageBox(self)
+        dialog = self.help_window = GlassDialog(self)
+        dialog.backdrop.set_ambient_state(mode=self._ambient_mode, phase=self._ambient_phase)
         dialog.setWindowTitle("使用说明")
+        dialog.setWindowFlags(
+            Qt.WindowType.Dialog
+            | Qt.WindowType.WindowTitleHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
         dialog.setWindowModality(Qt.WindowModality.NonModal)
         dialog.setModal(False)
-        dialog.setIcon(QMessageBox.Icon.Information)
-        dialog.setText(
-            "1. 打开 OBS，启用「工具 → WebSocket 服务器设置」。\n\n"
-            "2. 在本软件「设置」中填写相同的端口和密码。\n\n"
-            "3. 使用桌面或手机控制录制。声音由电脑播放，可分别关闭。\n\n"
-            "4. 手机与电脑连接同一局域网后扫码；多网卡时可切换 IP。被防火墙拦截时，请允许本软件通过专用网络。\n\n"
-            "5. 暂停需要 OBS 使用支持暂停的录制编码器。\n\n"
-            "关闭本软件会停止手机网页，不会结束 OBS 的录制。"
+        dialog.setFixedWidth(448)
+        layout = dialog.body_layout
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(12)
+
+        head = QVBoxLayout()
+        head.setContentsMargins(4, 0, 4, 0)
+        head.setSpacing(2)
+        head.addWidget(text("使用说明", "title"))
+        head.addWidget(text("五步完成电脑监看与手机局域网遥控", "muted"))
+        layout.addLayout(head)
+
+        guide_card, guide_layout = card((16, 14, 16, 14), 10, radius=18)
+        steps = (
+            ("1", "打开 OBS，启用「工具 → WebSocket 服务器设置」。"),
+            ("2", "在本软件「设置」中填写相同的端口和密码。"),
+            ("3", "使用桌面或手机控制录制。声音由电脑播放，可分别关闭。"),
+            ("4", "手机与电脑连接同一局域网后扫码；多网卡时可切换 IP。被防火墙拦截时，请允许本软件通过专用网络。"),
+            ("5", "暂停需要 OBS 使用支持暂停的录制编码器。"),
         )
-        dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
-        dialog.button(QMessageBox.StandardButton.Ok).setText("知道了")
+        for num, desc in steps:
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            badge = QLabel(num)
+            badge.setProperty("role", "stepNum")
+            badge.setFixedSize(22, 22)
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            row.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
+            body = text(desc, "body")
+            body.setWordWrap(True)
+            row.addWidget(body, 1)
+            guide_layout.addLayout(row)
+
+        tip_divider = QFrame()
+        tip_divider.setObjectName("divider")
+        tip_divider.setFixedHeight(1)
+        guide_layout.addWidget(tip_divider)
+        tip = text("关闭本软件会停止手机网页，不会结束 OBS 的录制。", "muted")
+        tip.setWordWrap(True)
+        guide_layout.addWidget(tip)
+        layout.addWidget(guide_card)
+
+        ok_button = QPushButton("知道了")
+        ok_button.setProperty("action", "start")
+        ok_button.setFixedHeight(38)
+        ok_button.setAutoDefault(True)
+        ok_button.setDefault(True)
+        ok_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        ok_button.clicked.connect(dialog.accept)
+        layout.addWidget(ok_button)
         dialog.finished.connect(lambda *_: self._finish_theme_transition())
+        dialog.adjustSize()
         dialog.show()
 
     def closeEvent(self, event):
@@ -2913,6 +3230,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 self.theme_bar.stop_animation()
             if hasattr(self, "sound_switch"):
                 self.sound_switch.stop_animation()
+            self._last_pointer_points.clear()
             for dialog in self.findChildren(QDialog):
                 self._clear_window_title_cache(dialog)
                 dialog.close()

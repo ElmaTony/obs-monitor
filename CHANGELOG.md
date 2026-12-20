@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2.4.2
+
+- 全面重构桌面端实时矢量图标引擎（`_VectorIconEngine`）：所有界面图标在任意 Windows DPI（125%/150%/175%）下直接按目标矩形实时矢量绘制，彻底绕过 Qt Fusion 对 `Disabled` 图标施加的二次灰白滤镜，解决浅色背景下禁用与次要图标惨白模糊的问题；精修全部图标在 `24×24` 坐标系的几何比例（双层录制圆环、饱满圆角播放/暂停/停止、清晰 6 齿圆润齿轮、饱满新月与四角星、双层复制图标），显式对齐各按钮 `setIconSize()`，并为浅色模式补充更高对比度的 `disabled_icon` 与次要图标色值；新增多尺寸圆角珊瑚徽标 `app_icon()` 用于窗口标题栏与 Windows 任务栏图标。
+- 彻底根除桌面端深色模式圆角白色毛边：`GlassCard` 与 `GlassInset` 废弃硬边缘 `setClipPath()`，改用 `QBrush` + `QTransform` 搭配亚像素抗锯齿 `fillPath()` 完成圆角玻璃折射、底色、斜向天光与掠光绘制，删除叠加硬直高光线并将边框内缩抗锯齿绘制；深色模式 `PALETTES["dark"]` 与 QSS 全面去冷白、回归低反差暖炭调和色与实体边框（待确认态边框规整为 `1px`，`QComboBox` 下拉列表与 `QMenu`/`QToolTip` 去除 Windows 原生弹窗外侧白尖角）；新增纯 `QPainter` 自绘 `BrandMark` 与 `QRCodeWidget`（仅在有二维码时采用柔和亮底，无码占位态自动切换为暗炭/暖砂内凹玻璃槽）；同步精修 `SegmentedThemeBar`（`250ms` 滑块）、`ToggleSwitch` 与 `ChoiceCheck` 的悬停反馈与深色边框。
+- 彻底根治手机网页端主题切换闪烁不断：移除全部 `.orb` 与 `.orb-state` 上高开销的 `filter: blur(66px)`，改用多停靠点柔和 `radial-gradient`；改为严格线性守恒的单层交叉过渡（浅色底板与主按钮浅色层恒 `opacity: 1`，仅深色层做 `0 ↔ 1` 淡入淡出，状态光球按主题各自归层）；移除全部 `0ms` 不可过渡的 `linear-gradient` 描边、伪元素掩码与开关渐变，改为实色边框与固定白光斜纹层；统一浅/深双主题全部 `box-shadow` 段数与 `inset` 结构避免插值跳变；按需启用 `html.theme-switching` 类（首屏加载无过渡零 FOUC，切换时暂停光球漂移并延迟至过渡结束后再同步 `colorScheme`）；精修手机端浅色禁用/激活图标容器、放大 SVG 太阳/新月图标、柔化顶部状态灯带与呼吸圆点，并新增内联 SVG favicon。
+- 全面审查并修复双端交互与布局缺陷：桌面端「使用说明」升级为非模态可复用 `GlassDialog` 液态玻璃分步指引窗并实时同步环境光斑与主题；修复全局 `MouseMove` 滑过卡片/按钮时掠光卡死及离焦未清零的 BUG；设置对话框滚动时实时刷新玻璃折射与卡片阴影；`NumberField` 与 `PasswordField` 内部按钮获焦时维持外框蓝边（点击「显示/隐藏」后自动维持输入框焦点）并补全悬停高亮；活动记录列表支持小键盘 `Key_Enter` 打开全部，弹窗「清空」按钮改用 `dangerOutline` 警示样式；手机端配对输入框字号升至 `16px` 防止 iOS 自动放大，超长阈值增加省略防溢出，优化 `≤360px` 小屏控制按钮排布，同步更新 `apple-mobile-web-app-status-bar-style`，并修复 `#retry` 在后台/暂停态卡在禁用状态的边界。
+- 新增 4 项 Python 回归测试与 2 项手机脚本测试（总计 290 项 Python 测试与 77 项手机脚本测试），通过真实桌面渲染截图验真与 Chrome headless CDP 主题切换逐帧亮度单调性校验；同步更新双端预览截图。
+
 ## 2.4.1
 
 - 全面重构手机网页端主题切换与状态渐变机制：改用双层独立光学背景（浅色暖砂珊瑚 / 深色暖炭珊瑚）配合 `opacity` 交叉淡入淡出，并为主按钮与配对主按钮提供双层渐变交叉过渡，彻底消除 `linear-gradient` / `radial-gradient` 切换硬跳闪屏；移除对 `:has()` 的依赖，改由 `.ambient` 显式状态类（`is-ready` / `is-live` / `is-paused`）驱动三层独立语义光球，兼容旧版 Android Chrome / WebView。

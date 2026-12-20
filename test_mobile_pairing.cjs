@@ -446,8 +446,17 @@ async function hashchangeDisablesConnectButtonAndValidationMarksAriaInvalid() {
 async function themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned() {
   const h = harness(false, {hash: ''});
   assert.equal(h.ids.theme.attributes['aria-pressed'], 'false');
+  assert.equal(h.document.documentElement.classList.contains('theme-switching'), false);
+  assert.equal(h.document.documentElement.style.colorScheme, 'light');
   h.ids.theme.listeners.click();
   assert.equal(h.document.documentElement.dataset.theme, 'dark');
+  assert.equal(h.document.documentElement.classList.contains('theme-switching'), true);
+  assert.equal(h.metaMap['meta[name="theme-color"]'].content, '#131110');
+  assert.equal(h.metaMap['meta[name="apple-mobile-web-app-status-bar-style"]'].content, 'black-translucent');
+  assert.equal(h.document.documentElement.style.colorScheme, 'light', 'colorScheme waits until transition ends');
+  await h.advance(350);
+  assert.equal(h.document.documentElement.classList.contains('theme-switching'), false);
+  assert.equal(h.document.documentElement.style.colorScheme, 'dark');
   assert.equal(h.ids.theme.attributes['aria-pressed'], 'true');
   assert.equal(h.ids.theme.attributes['aria-label'], '切换到浅色主题');
   await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
@@ -457,6 +466,26 @@ async function themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned() {
   assert.equal(req.options.headers['X-OBS-Token'], savedToken);
   await h.respond(req, state(1));
   assert.equal(h.ids.pairing.hidden, true);
+}
+
+async function stuckRetryButtonResetsWhenBackgrounded() {
+  const h = harness();
+  await h.initial();
+  for (let i = 0; i < 4; i++) {
+    await h.advance(i < 2 ? 800 : 800 * 2 ** (i - 1));
+    const req = h.pending('/api/status');
+    req.done = true;
+    req.reject(Error('offline'));
+    await flush();
+  }
+  assert.equal(h.ids.retry.hidden, false);
+  h.ids.retry.listeners.click();
+  assert.equal(h.ids.retry.disabled, true);
+  assert.equal(h.ids.retry.textContent, '正在重新连接…');
+  h.document.hidden = true;
+  h.documentEvents.visibilitychange();
+  assert.equal(h.ids.retry.disabled, false);
+  assert.equal(h.ids.retry.textContent, '重新连接电脑');
 }
 
 (async()=>{
@@ -481,7 +510,8 @@ async function themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned() {
     forgetShowsPendingTextAndSurfacesServerError,
     editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice,
     hashchangeDisablesConnectButtonAndValidationMarksAriaInvalid,
-    themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned];
+    themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned,
+    stuckRetryButtonResetsWhenBackgrounded];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

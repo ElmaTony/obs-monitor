@@ -2870,6 +2870,114 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNotNone(self.app.workspace.blurred_pixmap())
         self.assertFalse(self.app.workspace.blurred_pixmap().isNull())
 
+    def test_vector_icon_engine_renders_disabled_mode_without_dimming_and_app_icon_has_sizes(self):
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QIcon
+        from desktop_ui import app_icon, icon
+        ic = icon("settings", "#463f39", 15)
+        normal = ic.pixmap(QSize(15, 15), QIcon.Mode.Normal, QIcon.State.Off).toImage()
+        disabled = ic.pixmap(QSize(15, 15), QIcon.Mode.Disabled, QIcon.State.Off).toImage()
+        self.assertEqual(normal.size(), disabled.size())
+        self.assertEqual(normal.constBits().tobytes(), disabled.constBits().tobytes())
+        self.assertTrue(any(normal.pixelColor(x, y).alpha() > 0 for y in range(normal.height()) for x in range(normal.width())))
+        brand = app_icon()
+        sizes = {(s.width(), s.height()) for s in brand.availableSizes()}
+        for expected in ((16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128)):
+            self.assertIn(expected, sizes)
+
+    def test_qr_widget_switches_between_qr_light_well_and_dark_empty_well(self):
+        from PySide6.QtGui import QPixmap
+        from desktop_ui import PALETTES, QRCodeWidget
+        self.app.show()
+        self.assertIsInstance(self.app.qr_label, QRCodeWidget)
+        with patch.object(self.config, "save"):
+            self.app.apply_theme("dark")
+        self.app.remote = None
+        self.app._sync_remote_ui("手机遥控已关闭", discover=False)
+        self.qt.processEvents()
+        empty_pixel = self.app.qr_label.grab().toImage().pixelColor(6, 6)
+        self.assertLess(empty_pixel.red(), 60)
+        self.assertLess(empty_pixel.green(), 60)
+        self.assertLess(empty_pixel.blue(), 60)
+        self._fake_phone_service()
+        self.app._known_addresses = ["192.0.2.10"]
+        self.app._sync_remote_ui(discover=False)
+        self.qt.processEvents()
+        qr_pixel = self.app.qr_label.grab().toImage().pixelColor(2, 58)
+        self.assertEqual(qr_pixel.name(), PALETTES["dark"]["qr_bg"])
+        self.assertIsInstance(self.app.qr_label.pixmap(), QPixmap)
+        self.assertFalse(self.app.qr_label.pixmap().isNull())
+
+    def test_help_dialog_is_glass_dialog_synced_with_ambient_and_theme(self):
+        from PySide6.QtCore import Qt
+        from desktop_ui import GlassDialog
+        self.app.show()
+        self.app.controller._observe({"outputActive": True, "outputPaused": True, "outputBytes": 100})
+        self.app._ambient_phase = 0.75
+        self.app._tick()
+        self.app.show_help()
+        dialog = self.app.help_window
+        self.assertIsInstance(dialog, GlassDialog)
+        self.assertEqual(dialog.windowModality(), Qt.WindowModality.NonModal)
+        self.assertEqual(dialog.backdrop._state_mode, "paused")
+        self.assertAlmostEqual(dialog.backdrop._phase, 0.75, places=2)
+        with patch.object(dialog, "refresh_backdrop") as refreshed, patch.object(self.config, "save"):
+            self.app.apply_theme("dark")
+        refreshed.assert_called()
+        dialog.accept()
+        self.app.show_help()
+        self.assertIs(self.app.help_window, dialog)
+        dialog.accept()
+
+    def test_scroll_glare_pointer_focus_and_keypad_enter_interactions(self):
+        from PySide6.QtCore import QEvent, QPointF, Qt
+        from PySide6.QtGui import QKeySequence, QMouseEvent, QShortcut
+        from PySide6.QtWidgets import QScrollArea
+        from desktop_ui import NumberField, PasswordField
+        self.app.show()
+        self.qt.processEvents()
+        move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(24, 20),
+            QPointF(24, 20),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        self.qt.sendEvent(self.app.brand_mark, move)
+        self.assertIsNotNone(self.app.workspace.pointer_pos())
+        self.qt.sendEvent(self.app, QEvent(QEvent.Type.WindowDeactivate))
+        self.assertIsNone(self.app.workspace.pointer_pos())
+
+        shortcuts = [sc.key() for sc in self.app.activity_list.findChildren(QShortcut)]
+        self.assertIn(QKeySequence(Qt.Key.Key_Return), shortcuts)
+        self.assertIn(QKeySequence(Qt.Key.Key_Enter), shortcuts)
+
+        self.app.open_settings()
+        dialog = self.app.settings_window
+        dialog.show()
+        self.qt.processEvents()
+        scroll = dialog.findChild(QScrollArea)
+        self.assertIsNotNone(scroll)
+        with patch.object(dialog.backdrop, "update") as bg_update:
+            scroll.verticalScrollBar().valueChanged.emit(12)
+        self.assertTrue(bg_update.called)
+
+        num_field = dialog.findChildren(NumberField)[0]
+        num_field.spin.setFocus()
+        self.qt.processEvents()
+        self.assertTrue(num_field.property("focused"))
+        num_field.plus.setFocus()
+        self.qt.processEvents()
+        self.assertTrue(num_field.property("focused"))
+
+        pw_field = dialog.findChild(PasswordField)
+        pw_field.toggle.click()
+        self.qt.processEvents()
+        self.assertTrue(pw_field.edit.hasFocus())
+        self.assertTrue(pw_field.property("focused"))
+        dialog.reject()
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):

@@ -31,8 +31,12 @@ function harness(storageBlocked = false, options = {}) {
     setItem(k,v){if(storageBlocked) throw Error('storage blocked');store.set(k,v);},
     removeItem(k){if(storageBlocked) throw Error('storage blocked');store.delete(k);}});
   function schedule(fn, ms, interval = 0) {const id=++timerId;timers.set(id,{fn,at:clock+ms,interval});return id;}
-  const document = {visibilityState:'visible', hidden:false, documentElement:{dataset:{}},
-    getElementById:id=>ids[id], querySelector:()=>({content:''}), querySelectorAll:()=>buttons,
+  const rootClasses = new Set();
+  const rootStyle = {};
+  const metaMap = {'meta[name="theme-color"]':{content:''}, 'meta[name="apple-mobile-web-app-status-bar-style"]':{content:''}};
+  const document = {visibilityState:'visible', hidden:false,
+    documentElement:{dataset:{}, style:rootStyle, classList:{add:k=>rootClasses.add(k), remove:k=>rootClasses.delete(k), contains:k=>rootClasses.has(k)}},
+    getElementById:id=>ids[id], querySelector:selector=>metaMap[selector]||null, querySelectorAll:()=>buttons,
     addEventListener:(type,fn)=>{documentEvents[type]=fn;}};
   const location = {hash:options.hash ?? '#token=test-token', pathname:'/', origin:'http://pc:8765', href:'http://pc:8765/'};
   const context = vm.createContext({document, window:{addEventListener:(type,fn)=>{events[type]=fn;}},
@@ -61,7 +65,7 @@ function harness(storageBlocked = false, options = {}) {
     request.resolve({ok:status>=200&&status<300,status,json:async()=>value});await flush();
   }
   async function initial() {await respond(pending('/api/status'),state());}
-  return {ids,buttons,requests,errors,events,documentEvents,document,context,advance,pending,respond,initial,local,session,location,
+  return {ids,buttons,requests,errors,events,documentEvents,document,context,advance,pending,respond,initial,local,session,location,metaMap,
     button:action=>buttons.find(b=>b.dataset.action===action),setClock:value=>{clock=value;},setWallClock:value=>{wall=value;}};
 }
 
@@ -532,6 +536,15 @@ async function ambientStateClassAndProgressGlowTrackRecordingState() {
   assert.equal(h.ids.fill.dataset.glow, 'false');
 }
 
+async function mobileHtmlStaticContractsEliminateBlurAndPreserveSafety() {
+  const scripts = [...html.matchAll(/<script>/g)];
+  assert.equal(scripts.length, 1, 'mobile.html must preserve a single <script> tag');
+  assert.ok(!/\.orb[^{]*\{[^}]*filter:\s*blur\(/s.test(html), 'Orbs must not use expensive filter:blur');
+  assert.ok(/\.pairing input\{[^}]*font-size:16px/s.test(html), 'Pairing input must use 16px to prevent iOS zoom');
+  assert.ok(html.includes('rel="icon" type="image/svg+xml" href="data:image/svg+xml,'), 'Inline SVG favicon must exist');
+  assert.ok(!/<(?:script|link|img)[^>]+(?:src|href)="https?:/i.test(html), 'No external CDN assets allowed');
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -553,7 +566,8 @@ if (require.main === module) (async()=>{
     offlineEventTriggersImmediatePollAndHostExpiryDisablesSound,pollLocalValidationErrorShowsExactMessageInsteadOfOfflineFallback,
     pendingActionHighlightsClickedButtonAndSoundRollsBackWhenHostExpired,
     uncertainHttpStatusLocksControlsUntilStatusReconciles,
-    ambientStateClassAndProgressGlowTrackRecordingState]) {
+    ambientStateClassAndProgressGlowTrackRecordingState,
+    mobileHtmlStaticContractsEliminateBlurAndPreserveSafety]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;
