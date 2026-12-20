@@ -2978,6 +2978,106 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(pw_field.property("focused"))
         dialog.reject()
 
+    def test_brand_icon_top_is_not_washed_out_on_light_background(self):
+        from PySide6.QtCore import QSize
+        from desktop_ui import app_icon
+        self.app.show()
+        self.qt.processEvents()
+        img = self.app.brand_mark.grab().toImage()
+        top_c = img.pixelColor(img.width() // 2, 5)
+        bot_c = img.pixelColor(img.width() // 2, img.height() - 6)
+        self.assertGreater(top_c.red() - top_c.blue(), 100)
+        self.assertLess(abs(top_c.red() - bot_c.red()), 65)
+        self.assertLess(abs(top_c.green() - bot_c.green()), 65)
+        brand = app_icon()
+        sizes = {(s.width(), s.height()) for s in brand.availableSizes()}
+        self.assertIn((256, 256), sizes)
+        ic_img = brand.pixmap(QSize(64, 64)).toImage()
+        ic_top = ic_img.pixelColor(32, 8)
+        self.assertGreater(ic_top.red() - ic_top.blue(), 100)
+
+    def test_settings_form_alignment_and_minimized_dialogs_restore(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QFormLayout, QLabel, QMessageBox, QPushButton, QLineEdit
+        self.app.show()
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        widths = []
+        for form in dlg.findChildren(QFormLayout):
+            for r in range(form.rowCount()):
+                lbl = form.itemAt(r, QFormLayout.ItemRole.LabelRole).widget()
+                self.assertIsInstance(lbl, QLabel)
+                widths.append(lbl.width())
+        self.assertEqual(len(widths), 5)
+        self.assertEqual(len(set(widths)), 1)
+
+        host_edit = [e for e in dlg.findChildren(QLineEdit) if e.objectName() != "qt_spinbox_lineedit"][0]
+        save_btn = next(b for b in dlg.findChildren(QPushButton) if b.text() == "保存并应用")
+        host_edit.setText("bad::host::1")
+        with patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_called_once()
+        self.assertTrue(host_edit.hasFocus())
+
+        for opener, getter in (
+            (self.app.open_settings, lambda: self.app.settings_window),
+            (self.app.open_activity_log, lambda: self.app.activity_window),
+            (self.app.show_help, lambda: self.app.help_window),
+        ):
+            opener()
+            win = getter()
+            win.setWindowState(Qt.WindowState.WindowMinimized)
+            opener()
+            self.assertFalse(win.isMinimized())
+            win.close()
+
+    def test_single_adapter_click_does_not_pin_manual_selection(self):
+        self._fake_phone_service()
+        self.app.remote.port = 8765
+        self.app._on_addresses_ready(["192.0.2.10"])
+        self.app.address_combo.activated.emit(0)
+        self.assertFalse(self.app._address_manually_selected)
+        self.app._on_addresses_ready(["192.0.2.20", "192.0.2.10"])
+        self.assertEqual(self.app.address_combo.currentData(), "192.0.2.20")
+
+    def test_ws_recv_json_skips_ping_and_pong_control_frames(self):
+        import websocket
+        client = core.OBSWebSocketClient("127.0.0.1", 4455, "")
+        fake_ws = MagicMock(spec=websocket.WebSocket)
+        fake_ws.readlock = threading.Lock()
+        fake_ws.recv_data.side_effect = [
+            (websocket.ABNF.OPCODE_PING, b"ping"),
+            (websocket.ABNF.OPCODE_PONG, b"pong"),
+            (websocket.ABNF.OPCODE_TEXT, b'{"op":0,"d":{}}'),
+        ]
+        client.ws = fake_ws
+        msg = client._recv_json()
+        self.assertEqual(msg, {"op": 0, "d": {}})
+        self.assertEqual(fake_ws.recv_data.call_count, 3)
+
+    def test_zero_byte_restart_resets_session_and_reconfig_clears_drain_budget(self):
+        events = []
+        controller = core.OBSController(settings.AppConfig(), on_event=lambda k, p: events.append((k, p)))
+        controller._observe({"outputActive": True, "outputBytes": 0, "outputDuration": 500})
+        controller._observe({"outputActive": True, "outputBytes": 0, "outputDuration": 100})
+        self.assertIn(("action", "start"), events)
+
+        controller._settle_seconds = 12.0
+        controller._drain_seconds = 180.0
+        new_cfg = settings.AppConfig(obs_host="192.0.2.99", obs_port=4466)
+        with patch.object(settings.AppConfig, "save"):
+            controller.apply_connection_config(new_cfg)
+        self.assertEqual(controller._settle_seconds, 0.2)
+        self.assertEqual(controller._drain_seconds, 0.0)
+
+        events.clear()
+        with patch.object(settings.AppConfig, "save") as save_mock:
+            controller.set_sound_enabled(controller.config.sound_enabled)
+        save_mock.assert_not_called()
+        self.assertEqual(events, [])
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):

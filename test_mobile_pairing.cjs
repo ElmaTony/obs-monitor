@@ -453,8 +453,8 @@ async function themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned() {
   assert.equal(h.document.documentElement.classList.contains('theme-switching'), true);
   assert.equal(h.metaMap['meta[name="theme-color"]'].content, '#131110');
   assert.equal(h.metaMap['meta[name="apple-mobile-web-app-status-bar-style"]'].content, 'black-translucent');
-  assert.equal(h.document.documentElement.style.colorScheme, 'light', 'colorScheme waits until transition ends');
-  await h.advance(350);
+  assert.equal(h.document.documentElement.style.colorScheme, 'dark', 'colorScheme syncs immediately to prevent post-transition flash');
+  await h.advance(250);
   assert.equal(h.document.documentElement.classList.contains('theme-switching'), false);
   assert.equal(h.document.documentElement.style.colorScheme, 'dark');
   assert.equal(h.ids.theme.attributes['aria-pressed'], 'true');
@@ -488,6 +488,23 @@ async function stuckRetryButtonResetsWhenBackgrounded() {
   assert.equal(h.ids.retry.textContent, '重新连接电脑');
 }
 
+async function stuckPairConnectButtonResetsWhenBackgrounded() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  assert.equal(h.ids.pairing.hidden, false);
+  h.ids.pairLink.value = 'http://pc:8765/#token=' + savedToken;
+  h.ids.pairConnect.listeners.click();
+  assert.equal(h.ids.pairConnect.disabled, true);
+  assert.equal(h.ids.pairConnect.textContent, '正在连接…');
+  h.document.hidden = true;
+  h.documentEvents.visibilitychange();
+  assert.equal(h.ids.pairConnect.disabled, false);
+  assert.equal(h.ids.pairConnect.textContent, '连接电脑');
+  h.location.hash = '#token=' + 'H'.repeat(43);
+  h.events.hashchange();
+  assert.equal(h.ids.pairConnect.disabled, false, 'Background hashchange must not disable pairConnect');
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -511,7 +528,8 @@ async function stuckRetryButtonResetsWhenBackgrounded() {
     editingPairingLinkClearsLocalValidationNoticeButKeepsResetNotice,
     hashchangeDisablesConnectButtonAndValidationMarksAriaInvalid,
     themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned,
-    stuckRetryButtonResetsWhenBackgrounded];
+    stuckRetryButtonResetsWhenBackgrounded,
+    stuckPairConnectButtonResetsWhenBackgrounded];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

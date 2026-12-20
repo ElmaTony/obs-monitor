@@ -539,6 +539,10 @@ async function ambientStateClassAndProgressGlowTrackRecordingState() {
 async function mobileHtmlStaticContractsEliminateBlurAndPreserveSafety() {
   const scripts = [...html.matchAll(/<script>/g)];
   assert.equal(scripts.length, 1, 'mobile.html must preserve a single <script> tag');
+  assert.ok(!/backdrop-filter\s*:/i.test(html), 'mobile.html must not use flickering backdrop-filter');
+  assert.ok(!/feTurbulence/i.test(html), 'mobile.html must not render full-screen SVG turbulence grain');
+  assert.ok(!/\.orb-(?:a|b|c|d)\b|@keyframes\s+drift/i.test(html), 'mobile.html must not animate drifting orb layers');
+  assert.ok(!/\.logo::after/i.test(html), 'mobile.html must not wash out logo top with white overlay');
   assert.ok(!/\.orb[^{]*\{[^}]*filter:\s*blur\(/s.test(html), 'Orbs must not use expensive filter:blur');
   assert.ok(/\.pairing input\{[^}]*font-size:16px/s.test(html), 'Pairing input must use 16px to prevent iOS zoom');
   assert.ok(html.includes('rel="icon" type="image/svg+xml" href="data:image/svg+xml,'), 'Inline SVG favicon must exist');

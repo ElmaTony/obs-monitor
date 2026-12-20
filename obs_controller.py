@@ -57,45 +57,48 @@ class OBSWebSocketClient:
         ws = self.ws if ws is None else ws
         if ws is None:
             raise ConnectionError("OBS 连接已断开")
-        try:
-            if isinstance(ws, websocket.WebSocket):
-                with ws.readlock:
-                    opcode, raw_data = ws.recv_data()
-                if opcode == websocket.ABNF.OPCODE_CLOSE:
-                    if handshake and isinstance(raw_data, (bytes, bytearray)) and len(raw_data) >= 2:
-                        code = struct.unpack("!H", raw_data[:2])[0]
-                        if code == 4009:
-                            raise OBSRequestError("OBS 认证失败，请检查密码")
-                        if code == 4008:
-                            raise OBSRequestError("OBS WebSocket 协议版本不兼容（错误码 4008），请更新 OBS Studio 或本软件")
-                        if code in (4002, 4003, 4004, 4005, 4006, 4007, 4010, 4011):
-                            raise OBSRequestError(f"OBS WebSocket 握手被拒绝（错误码 {code}）")
-                    raise ConnectionError("OBS 连接已断开")
-                if opcode == websocket.ABNF.OPCODE_TEXT:
-                    raw = raw_data.decode("utf-8") if isinstance(raw_data, (bytes, bytearray)) else raw_data
-                elif opcode == websocket.ABNF.OPCODE_BINARY:
-                    raw = raw_data
+        while True:
+            try:
+                if isinstance(ws, websocket.WebSocket):
+                    with ws.readlock:
+                        opcode, raw_data = ws.recv_data()
+                    if opcode in (websocket.ABNF.OPCODE_PING, websocket.ABNF.OPCODE_PONG):
+                        continue
+                    if opcode == websocket.ABNF.OPCODE_CLOSE:
+                        if handshake and isinstance(raw_data, (bytes, bytearray)) and len(raw_data) >= 2:
+                            code = struct.unpack("!H", raw_data[:2])[0]
+                            if code == 4009:
+                                raise OBSRequestError("OBS 认证失败，请检查密码")
+                            if code == 4008:
+                                raise OBSRequestError("OBS WebSocket 协议版本不兼容（错误码 4008），请更新 OBS Studio 或本软件")
+                            if code in (4002, 4003, 4004, 4005, 4006, 4007, 4010, 4011):
+                                raise OBSRequestError(f"OBS WebSocket 握手被拒绝（错误码 {code}）")
+                        raise ConnectionError("OBS 连接已断开")
+                    if opcode == websocket.ABNF.OPCODE_TEXT:
+                        raw = raw_data.decode("utf-8") if isinstance(raw_data, (bytes, bytearray)) else raw_data
+                    elif opcode == websocket.ABNF.OPCODE_BINARY:
+                        raw = raw_data
+                    else:
+                        raw = ""
                 else:
-                    raw = ""
-            else:
-                raw = ws.recv()
-        except websocket.WebSocketException as exc:
-            _raise_ws_error(exc)
-        except TimeoutError as exc:
-            raise TimeoutError("OBS 响应超时") from exc
-        except OSError as exc:
-            raise ConnectionError("OBS 连接已断开") from exc
-        except UnicodeDecodeError as exc:
-            raise ConnectionError("OBS 返回了无法解析的消息") from exc
-        if raw is None or raw == "" or raw == b"":
-            raise ConnectionError("OBS 连接已断开")
-        try:
-            message = json.loads(raw)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ConnectionError("OBS 返回了无法解析的消息") from exc
-        if not isinstance(message, dict):
-            raise ConnectionError("OBS 返回了无效的消息格式")
-        return message
+                    raw = ws.recv()
+            except websocket.WebSocketException as exc:
+                _raise_ws_error(exc)
+            except TimeoutError as exc:
+                raise TimeoutError("OBS 响应超时") from exc
+            except OSError as exc:
+                raise ConnectionError("OBS 连接已断开") from exc
+            except UnicodeDecodeError as exc:
+                raise ConnectionError("OBS 返回了无法解析的消息") from exc
+            if raw is None or raw == "" or raw == b"":
+                raise ConnectionError("OBS 连接已断开")
+            try:
+                message = json.loads(raw)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ConnectionError("OBS 返回了无法解析的消息") from exc
+            if not isinstance(message, dict):
+                raise ConnectionError("OBS 返回了无效的消息格式")
+            return message
 
     def connect(self):
         self.close()
@@ -430,8 +433,8 @@ class OBSController:
     def set_sound_enabled(self, enabled):
         if not isinstance(enabled, bool):
             raise ValueError("提示音开关必须是布尔值")
-        self._update_config_field("sound_enabled", enabled)
-        self.on_event("log", "操作提示音已" + ("开启" if enabled else "关闭"))
+        if self._update_config_field("sound_enabled", enabled, skip_if_unchanged=True):
+            self.on_event("log", "操作提示音已" + ("开启" if enabled else "关闭"))
 
     def set_sound_actions(self, values):
         if set(values) != set(REQUESTS) or any(not isinstance(value, bool) for value in values.values()):
@@ -485,6 +488,8 @@ class OBSController:
                             if (candidate.obs_host, candidate.obs_port) != (previous.obs_host, previous.obs_port):
                                 self._last_observed = self._sampled_at = None
                                 self._alerted = False
+                                self._settle_seconds = 0.2
+                                self._drain_seconds = 0.0
                                 self._state.update(active=False, paused=False, bytes=0, duration_ms=0, last_file="")
                             self._fail_pending("OBS 连接设置已更改，旧操作已取消，请确认新连接的状态")
                             old_client = self._client
@@ -512,7 +517,10 @@ class OBSController:
         events = []
         previous = self._last_observed
         action = None
-        reset_counters = previous is not None and current["bytes"] < previous["bytes"] and current["duration_ms"] < previous["duration_ms"]
+        reset_counters = previous is not None and (
+            (current["bytes"] < previous["bytes"] and current["duration_ms"] <= previous["duration_ms"])
+            or (current["duration_ms"] < previous["duration_ms"] and current["bytes"] <= previous["bytes"])
+        )
         new_session = current["active"] and (previous is None or not previous["active"] or reset_counters)
         if new_session or not current["active"]:
             self._alerted = False

@@ -13,18 +13,20 @@
       color-scheme:light;
       --bg:#f4eee6;
       --bg-deep:#e9dfd2;
-      --glass:rgba(255,253,249,.70);
-      --glass-strong:rgba(255,254,252,.86);
-      --glass-inset:rgba(255,252,247,.62);
-      --glass-muted:rgba(235,228,217,.58);
-      --glass-border:rgba(255,255,255,.78);
-      --sheen-opacity:.64;
-      --spot-strength:.58;
-      --line:rgba(112,96,80,.15);
-      --line-strong:rgba(112,96,80,.28);
-      --muted:#6d6157;
+      --glass:rgba(255,253,250,.86);
+      --glass-strong:rgba(255,254,252,.95);
+      --glass-inset:rgba(247,242,235,.82);
+      --glass-muted:rgba(235,228,217,.74);
+      --glass-border:rgba(255,255,255,.88);
+      --sheen-opacity:.42;
+      --spot-strength:.46;
+      --line:rgba(112,96,80,.16);
+      --line-strong:rgba(112,96,80,.30);
+      --muted:#6a5e54;
       --text:#1c1815;
       --text-sec:#433b35;
+      --logo-border:rgba(156,46,18,.28);
+      --logo-shadow:0 4px 12px -4px rgba(180,62,28,.34);
       --primary:#df5b35;
       --primary-hover:#cf4d28;
       --primary-grad-light:linear-gradient(155deg,rgba(242,118,76,.96),rgba(215,80,44,.98));
@@ -48,37 +50,34 @@
       --notice-bg:rgba(255,242,242,.88);
       --notice-border:rgba(207,55,70,.30);
       /* Uniform shadow segment counts across light/dark guarantee glitch-free CSS interpolation */
-      --shadow-card:0 20px 44px -18px rgba(48,34,22,.16),inset 0 1px 0 rgba(255,255,255,.94),inset 0 -1px 0 rgba(120,102,84,.08);
+      --shadow-card:0 16px 34px -18px rgba(64,46,30,.14),inset 0 1px 0 rgba(255,255,255,.94),inset 0 -1px 0 rgba(120,102,84,.08);
       --shadow-inset:inset 0 1px 2px rgba(68,52,36,.07),inset 0 1px 0 rgba(255,255,255,.78),0 1px 0 rgba(255,255,255,.52);
-      --shadow-btn:0 10px 22px -12px rgba(48,34,22,.16),inset 0 1px 0 rgba(255,255,255,.88);
+      --shadow-btn:0 8px 18px -12px rgba(64,46,30,.14),inset 0 1px 0 rgba(255,255,255,.88);
       --shadow-btn-disabled:0 0 0 0 rgba(0,0,0,0),inset 0 1px 0 rgba(255,255,255,0);
-      --shadow-pill:0 4px 12px -4px rgba(48,34,22,.12),inset 0 1px 0 rgba(255,255,255,.88);
+      --shadow-pill:0 4px 10px -4px rgba(64,46,30,.11),inset 0 1px 0 rgba(255,255,255,.88);
       --primary-ico:rgba(255,255,255,.24);
       --primary-ico-bd:rgba(255,255,255,.28);
-      --disabled-icon-color:#7b7065;
-      --disabled-icon-bg:rgba(120,104,88,.08);
-      --disabled-icon-border:rgba(112,96,80,.16);
+      --disabled-icon-color:#74695e;
+      --disabled-icon-bg:rgba(120,104,88,.10);
+      --disabled-icon-border:rgba(112,96,80,.18);
       --track-bg:rgba(104,88,72,.14);
       --track-shine:rgba(255,255,255,.46);
-      --noise-opacity:.020;
       --badge-online-bg:rgba(34,106,156,.13);
       --badge-stale-bg:rgba(196,120,24,.12);
       --badge-stale-bd:rgba(196,120,24,.34);
-      --theme-btn-bg:rgba(255,254,252,.88);
+      --theme-btn-bg:rgba(255,254,252,.94);
       --theme-icon-sun:#d96234;
       --theme-icon-moon:#3d4559;
       --switch-off-bg:#d6cdc2;
       --switch-on-bg:#463e38;
       --switch-knob-bg:#ffffff;
-      --switch-knob-on-bg:#f8f4ee;
-      --switch-knob-shadow:0 2px 6px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.76);
-      --switch-knob-on-shadow:0 2px 6px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.72);
+      --switch-knob-on-bg:#faf6f1;
+      --switch-knob-shadow:0 2px 6px rgba(0,0,0,.20),inset 0 1px 0 rgba(255,255,255,.76);
+      --switch-knob-on-shadow:0 2px 6px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.72);
       --px:50%;
       --py:18%;
       --spot-opacity:0;
-      --blur:blur(18px) saturate(145%);
-      --blur-sm:blur(12px) saturate(135%);
-      --ease-theme:.30s cubic-bezier(.22,1,.36,1);
+      --ease-theme:.22s cubic-bezier(.22,1,.36,1);
       --ease-spring:cubic-bezier(.34,1.42,.64,1);
       --layer-dark:0;
       --accent-bar-ready:.66;
@@ -106,20 +105,23 @@
       --ico-box-disabled-shadow:inset 0 1px 0 rgba(255,255,255,0);
     }
     :root[data-theme="dark"]{
+      color-scheme:dark;
       --bg:#131110;
       --bg-deep:#0b0a09;
-      --glass:rgba(30,27,24,.64);
-      --glass-strong:rgba(40,36,32,.78);
-      --glass-inset:rgba(16,14,13,.58);
-      --glass-muted:rgba(34,30,27,.52);
-      --glass-border:rgba(245,232,218,.12);
-      --sheen-opacity:.18;
-      --spot-strength:.22;
-      --line:rgba(245,232,218,.11);
-      --line-strong:rgba(245,232,218,.22);
+      --glass:rgba(30,27,24,.82);
+      --glass-strong:rgba(40,36,32,.92);
+      --glass-inset:rgba(16,14,13,.74);
+      --glass-muted:rgba(34,30,27,.68);
+      --glass-border:rgba(245,232,218,.15);
+      --sheen-opacity:.14;
+      --spot-strength:.20;
+      --line:rgba(245,232,218,.14);
+      --line-strong:rgba(245,232,218,.26);
       --muted:#aba298;
       --text:#f6f1ea;
       --text-sec:#d9d1c7;
+      --logo-border:rgba(255,166,134,.28);
+      --logo-shadow:0 4px 12px -4px rgba(0,0,0,.46);
       --primary:#f4855d;
       --primary-hover:#f89a77;
       --on-primary:#fff6f0;
@@ -152,19 +154,18 @@
       --disabled-icon-border:rgba(245,232,218,.10);
       --track-bg:rgba(245,232,218,.10);
       --track-shine:rgba(255,245,235,.20);
-      --noise-opacity:.034;
       --badge-online-bg:rgba(130,196,246,.15);
       --badge-stale-bg:rgba(244,195,104,.14);
       --badge-stale-bd:rgba(244,195,104,.40);
-      --theme-btn-bg:rgba(44,39,35,.80);
+      --theme-btn-bg:rgba(44,39,35,.90);
       --theme-icon-sun:#f7c368;
       --theme-icon-moon:#f4916a;
       --switch-off-bg:#2e2a26;
-      --switch-on-bg:#e5ddd2;
-      --switch-knob-bg:#efe8df;
-      --switch-knob-on-bg:#1d1a17;
-      --switch-knob-shadow:0 2px 6px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.32);
-      --switch-knob-on-shadow:0 2px 7px rgba(0,0,0,.56),inset 0 1px 0 rgba(255,255,255,.16);
+      --switch-on-bg:#8a7e72;
+      --switch-knob-bg:#cfc6bc;
+      --switch-knob-on-bg:#fbf8f4;
+      --switch-knob-shadow:0 2px 6px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.26);
+      --switch-knob-on-shadow:0 2px 7px rgba(0,0,0,.44),inset 0 1px 0 rgba(255,255,255,.52);
       --layer-dark:1;
       --accent-bar-ready:.84;
       --accent-bar-live:.92;
@@ -178,9 +179,9 @@
       --action-pause-shadow:0 10px 22px -12px rgba(244,195,104,.24),inset 0 1px 0 rgba(244,195,104,.12);
       --action-resume-shadow:0 10px 22px -12px rgba(130,196,246,.24),inset 0 1px 0 rgba(130,196,246,.12);
       --action-stop-shadow:0 10px 22px -12px rgba(255,99,124,.26),inset 0 1px 0 rgba(255,99,124,.12);
-      --action-pause-bg:rgba(46,35,18,.68);
-      --action-resume-bg:rgba(22,38,54,.64);
-      --action-stop-bg:rgba(52,24,30,.66);
+      --action-pause-bg:rgba(46,35,18,.78);
+      --action-resume-bg:rgba(22,38,54,.74);
+      --action-stop-bg:rgba(52,24,30,.76);
       --action-start-border:rgba(244,133,93,.76);
       --action-pause-border:rgba(244,195,104,.58);
       --action-resume-border:rgba(130,196,246,.56);
@@ -205,7 +206,7 @@
       overflow-x:hidden;
     }
 
-    /* Single-layer linear-conservation cross-fade backdrop: light base stays opacity:1, dark layer fades smoothly */
+    /* Compositor-safe static radial backdrops: eliminates Android Chrome blur/turbulence/backdrop-filter flicker */
     .ambient{
       position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
     }
@@ -214,105 +215,57 @@
     }
     .backdrop-light{
       opacity:1;
-      background:linear-gradient(162deg,#f6f1ea 0%,#ede4d7 52%,#e7dcd0 100%);
+      background:
+        radial-gradient(ellipse 92% 72% at 6% 4%,rgba(242,172,140,.28) 0%,rgba(242,172,140,0) 64%),
+        radial-gradient(ellipse 84% 70% at 96% 18%,rgba(148,198,238,.26) 0%,rgba(148,198,238,0) 62%),
+        radial-gradient(ellipse 88% 72% at 14% 96%,rgba(244,210,164,.24) 0%,rgba(244,210,164,0) 64%),
+        radial-gradient(ellipse 76% 62% at 92% 92%,rgba(228,186,174,.20) 0%,rgba(228,186,174,0) 62%),
+        linear-gradient(162deg,#f6f1ea 0%,#ede4d7 52%,#e7dcd0 100%);
     }
     .backdrop-dark{
       opacity:var(--layer-dark);
-      background:linear-gradient(162deg,#161312 0%,#110f0e 52%,#0a0908 100%);
+      background:
+        radial-gradient(ellipse 92% 72% at 6% 6%,rgba(202,84,48,.28) 0%,rgba(202,84,48,0) 64%),
+        radial-gradient(ellipse 84% 70% at 96% 20%,rgba(48,112,180,.24) 0%,rgba(48,112,180,0) 62%),
+        radial-gradient(ellipse 86% 72% at 14% 94%,rgba(134,80,58,.22) 0%,rgba(134,80,58,0) 64%),
+        radial-gradient(ellipse 76% 62% at 92% 90%,rgba(90,50,58,.22) 0%,rgba(90,50,58,0) 62%),
+        linear-gradient(162deg,#161312 0%,#110f0e 52%,#0a0908 100%);
       will-change:opacity;
-    }
-    /* Multi-stop soft radial orbs eliminate expensive filter:blur(66px) GPU churn and Android flicker */
-    .orb{
-      position:absolute;border-radius:50%;pointer-events:none;
-      transform:translate3d(0,0,0);
-      will-change:transform;
-    }
-    .backdrop-light .orb-a{
-      width:96vmax;height:96vmax;left:-32vmax;top:-34vmax;
-      background:radial-gradient(circle at 46% 46%,rgba(246,162,126,.44) 0%,rgba(246,162,126,.24) 32%,rgba(246,162,126,.08) 62%,rgba(246,162,126,0) 82%);
-      animation:driftA 22s ease-in-out infinite alternate;
-    }
-    .backdrop-light .orb-b{
-      width:88vmax;height:88vmax;right:-32vmax;top:-18vmax;
-      background:radial-gradient(circle at 52% 46%,rgba(146,198,240,.38) 0%,rgba(146,198,240,.20) 32%,rgba(146,198,240,.06) 62%,rgba(146,198,240,0) 82%);
-      animation:driftB 26s ease-in-out infinite alternate;
-    }
-    .backdrop-light .orb-c{
-      width:86vmax;height:86vmax;left:-24vmax;bottom:-34vmax;
-      background:radial-gradient(circle at 50% 50%,rgba(246,208,158,.36) 0%,rgba(246,208,158,.18) 32%,rgba(246,208,158,.06) 62%,rgba(246,208,158,0) 82%);
-      animation:driftB 28s ease-in-out infinite alternate-reverse;
-    }
-    .backdrop-light .orb-d{
-      width:78vmax;height:78vmax;right:-22vmax;bottom:-28vmax;
-      background:radial-gradient(circle at 50% 50%,rgba(232,182,172,.30) 0%,rgba(232,182,172,.15) 32%,rgba(232,182,172,.04) 62%,rgba(232,182,172,0) 82%);
-      animation:driftA 24s ease-in-out infinite alternate-reverse;
-    }
-    .backdrop-dark .orb-a{
-      width:98vmax;height:98vmax;left:-30vmax;top:-32vmax;
-      background:radial-gradient(circle at 46% 46%,rgba(218,92,52,.36) 0%,rgba(218,92,52,.19) 32%,rgba(218,92,52,.06) 62%,rgba(218,92,52,0) 82%);
-      animation:driftA 22s ease-in-out infinite alternate;
-    }
-    .backdrop-dark .orb-b{
-      width:88vmax;height:88vmax;right:-30vmax;top:-16vmax;
-      background:radial-gradient(circle at 52% 46%,rgba(52,120,192,.30) 0%,rgba(52,120,192,.15) 32%,rgba(52,120,192,.04) 62%,rgba(52,120,192,0) 82%);
-      animation:driftB 26s ease-in-out infinite alternate;
-    }
-    .backdrop-dark .orb-c{
-      width:88vmax;height:88vmax;left:-22vmax;bottom:-32vmax;
-      background:radial-gradient(circle at 50% 50%,rgba(148,88,62,.28) 0%,rgba(148,88,62,.14) 32%,rgba(148,88,62,.04) 62%,rgba(148,88,62,0) 82%);
-      animation:driftB 28s ease-in-out infinite alternate-reverse;
-    }
-    .backdrop-dark .orb-d{
-      width:80vmax;height:80vmax;right:-22vmax;bottom:-26vmax;
-      background:radial-gradient(circle at 50% 50%,rgba(98,54,62,.28) 0%,rgba(98,54,62,.13) 32%,rgba(98,54,62,.04) 62%,rgba(98,54,62,0) 82%);
-      animation:driftA 24s ease-in-out infinite alternate-reverse;
     }
 
-    /* Per-layer state-linked semantic glow orbs (no :has() and no filter:blur) */
+    /* Per-layer state-linked semantic glow (static gradient, opacity-only transition) */
     .orb-state{
-      position:absolute;width:96vmax;height:68vmax;left:50%;top:-26vmax;transform:translateX(-50%);
-      border-radius:50%;pointer-events:none;
-      opacity:0;transition:opacity .55s cubic-bezier(.22,1,.36,1);
-      will-change:opacity;
+      position:absolute;inset:0;pointer-events:none;
+      opacity:0;transition:opacity .45s cubic-bezier(.22,1,.36,1);
     }
     .backdrop-light .orb-state-ready{
-      background:radial-gradient(ellipse at 50% 44%,rgba(58,144,214,.20) 0%,rgba(58,144,214,.10) 32%,rgba(58,144,214,.03) 62%,rgba(58,144,214,0) 82%);
+      background:radial-gradient(ellipse 88% 46% at 50% 0%,rgba(58,144,214,.14) 0%,rgba(58,144,214,0) 68%);
     }
     .backdrop-light .orb-state-live{
-      background:radial-gradient(ellipse at 50% 44%,rgba(232,68,90,.24) 0%,rgba(232,68,90,.12) 32%,rgba(232,68,90,.03) 62%,rgba(232,68,90,0) 82%);
+      background:radial-gradient(ellipse 88% 46% at 50% 0%,rgba(228,74,94,.16) 0%,rgba(228,74,94,0) 68%);
     }
     .backdrop-light .orb-state-paused{
-      background:radial-gradient(ellipse at 50% 44%,rgba(232,162,48,.22) 0%,rgba(232,162,48,.11) 32%,rgba(232,162,48,.03) 62%,rgba(232,162,48,0) 82%);
+      background:radial-gradient(ellipse 88% 46% at 50% 0%,rgba(228,160,48,.16) 0%,rgba(228,160,48,0) 68%);
     }
     .backdrop-dark .orb-state-ready{
-      background:radial-gradient(ellipse at 50% 44%,rgba(110,184,242,.22) 0%,rgba(110,184,242,.11) 32%,rgba(110,184,242,.03) 62%,rgba(110,184,242,0) 82%);
+      background:radial-gradient(ellipse 88% 46% at 50% 0%,rgba(110,184,242,.18) 0%,rgba(110,184,242,0) 68%);
     }
     .backdrop-dark .orb-state-live{
-      background:radial-gradient(ellipse at 50% 44%,rgba(255,78,108,.24) 0%,rgba(255,78,108,.12) 32%,rgba(255,78,108,.03) 62%,rgba(255,78,108,0) 82%);
+      background:radial-gradient(ellipse 88% 46% at 50% 0%,rgba(255,78,108,.20) 0%,rgba(255,78,108,0) 68%);
     }
     .backdrop-dark .orb-state-paused{
-      background:radial-gradient(ellipse at 50% 44%,rgba(245,192,86,.20) 0%,rgba(245,192,86,.10) 32%,rgba(245,192,86,.03) 62%,rgba(245,192,86,0) 82%);
+      background:radial-gradient(ellipse 88% 46% at 50% 0%,rgba(245,192,86,.16) 0%,rgba(245,192,86,0) 68%);
     }
     .ambient.is-ready .orb-state-ready{opacity:1}
     .ambient.is-live .orb-state-live{opacity:1}
     .ambient.is-paused .orb-state-paused{opacity:1}
 
-    .grain{
-      position:fixed;inset:0;z-index:1;pointer-events:none;opacity:var(--noise-opacity);
-      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.85'/%3E%3C/svg%3E");
-      background-size:120px 120px;
-    }
-    @keyframes driftA{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(5vmax,3.5vmax,0) scale(1.06)}}
-    @keyframes driftB{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-4.5vmax,-3vmax,0) scale(1.05)}}
-
-    /* Activate lightweight synchronized theme transitions ONLY while switching themes (zero boot FOUC) */
-    html.theme-switching .orb{animation-play-state:paused}
-    html.theme-switching,
-    html.theme-switching body,
-    html.theme-switching .grain,
+    /* Synchronized 220ms transition ONLY during theme switches; never interpolate box-shadow/text-shadow */
     html.theme-switching .backdrop-dark,
     html.theme-switching .btn-grad-dark,
     html.theme-switching .pairing .theme-button::after,
+    html.theme-switching,
+    html.theme-switching body,
     html.theme-switching .hero,
     html.theme-switching .hero::before,
     html.theme-switching .hero-accent,
@@ -342,17 +295,23 @@
     html.theme-switching .notice,
     html.theme-switching .card-sep,
     html.theme-switching .track,
-    html.theme-switching .action,
     html.theme-switching .action::before,
     html.theme-switching .action .icon,
-    html.theme-switching .theme-button,
     html.theme-switching .theme-label,
-    html.theme-switching .switch span,
-    html.theme-switching .switch span::after,
     html.theme-switching .toast{
-      transition-property:opacity,background-color,color,border-color,box-shadow,text-shadow;
-      transition-duration:.30s;
+      transition-property:opacity,background-color,color,border-color;
+      transition-duration:.22s;
       transition-timing-function:cubic-bezier(.22,1,.36,1);
+    }
+    html.theme-switching .theme-button,
+    html.theme-switching .action{
+      transition:opacity .22s cubic-bezier(.22,1,.36,1),background-color .22s cubic-bezier(.22,1,.36,1),color .22s cubic-bezier(.22,1,.36,1),border-color .22s cubic-bezier(.22,1,.36,1),transform .18s var(--ease-spring);
+    }
+    html.theme-switching .switch span{
+      transition:background-color .22s cubic-bezier(.22,1,.36,1),border-color .22s cubic-bezier(.22,1,.36,1),opacity .22s ease;
+    }
+    html.theme-switching .switch span::after{
+      transition:transform .28s var(--ease-spring),background-color .22s cubic-bezier(.22,1,.36,1);
     }
 
     button,input{font:inherit}
@@ -371,28 +330,23 @@
     /* Floating glass top bar */
     .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
     .brand{display:flex;align-items:center;gap:10px;min-width:0}
+    .brand > div:last-child{min-width:0}
     .logo{
       width:36px;height:36px;flex-shrink:0;border-radius:11px;position:relative;overflow:hidden;
-      background:linear-gradient(145deg,#f68a62 0%,#d7522c 100%);
-      box-shadow:0 8px 20px -6px rgba(215,82,44,.52),inset 0 1px 1px rgba(255,255,255,.52),inset 0 -2px 4px rgba(128,32,10,.24);
+      background:linear-gradient(150deg,#e55e36 0%,#c84420 100%);
+      border:1px solid var(--logo-border);
+      box-shadow:var(--logo-shadow);
       display:grid;place-items:center;
-    }
-    .logo::after{
-      content:"";position:absolute;inset:1px 1px 48% 1px;border-radius:9px 9px 14px 14px;
-      background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,0));
-      pointer-events:none;
     }
     .logo-core{
       width:12px;height:12px;border-radius:50%;background:#ffffff;position:relative;z-index:1;
-      box-shadow:0 0 0 3px rgba(255,255,255,.22),0 2px 6px rgba(96,24,8,.30);
     }
-    .brand b{display:block;font-size:15.5px;letter-spacing:-.35px;font-weight:700;line-height:1.15}
-    .brand small{display:block;font-size:10px;letter-spacing:.45px;color:var(--muted);margin-top:2px}
+    .brand b{display:block;font-size:15.5px;letter-spacing:-.35px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .brand small{display:block;font-size:10px;letter-spacing:.45px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .top-right{display:flex;align-items:center;gap:7px;flex-shrink:0}
     .badge{
       font-size:11px;font-weight:600;display:flex;align-items:center;gap:5.5px;
       color:var(--muted);background-color:var(--glass);
-      -webkit-backdrop-filter:var(--blur-sm);backdrop-filter:var(--blur-sm);
       border:1px solid var(--line);box-shadow:var(--shadow-pill);
       padding:5px 10.5px;border-radius:99px;white-space:nowrap;min-height:30px;
     }
@@ -400,17 +354,19 @@
     .badge.online{color:var(--accent);background-color:var(--badge-online-bg);border-color:var(--accent-border)}
     .badge.online .dot{box-shadow:0 0 7px currentColor}
     .badge[data-state="stale"]{color:var(--warning);background-color:var(--badge-stale-bg);border-color:var(--badge-stale-bd)}
+    .badge[data-state="offline"]{color:var(--red);background-color:var(--red-bg);border-color:var(--red-border)}
 
     /* Refined glass button base */
     .theme-button{
       appearance:none;-webkit-appearance:none;border:1px solid var(--line);color:var(--text-sec);
       background-color:var(--glass-strong);
-      -webkit-backdrop-filter:var(--blur-sm);backdrop-filter:var(--blur-sm);
       box-shadow:var(--shadow-pill);
       border-radius:99px;padding:5px 12px;font-size:11px;font-weight:600;line-height:1.3;min-height:30px;
       transition:transform .18s var(--ease-spring);
     }
-    .theme-button:hover:enabled{border-color:var(--line-strong)}
+    @media(hover:hover) and (pointer:fine){
+      .theme-button:hover:enabled{border-color:var(--line-strong)}
+    }
     .theme-button:active:enabled{transform:scale(.94)}
 
     /* Animated SVG sun/moon theme switcher pill */
@@ -448,7 +404,6 @@
     .notice{
       display:none;align-items:flex-start;gap:8px;
       background-color:var(--notice-bg);color:var(--red);
-      -webkit-backdrop-filter:var(--blur-sm);backdrop-filter:var(--blur-sm);
       border:1px solid var(--notice-border);box-shadow:var(--shadow-pill);
       padding:10px 13px;font-size:12px;line-height:1.58;border-radius:16px;margin-bottom:12px;overflow-wrap:anywhere;
     }
@@ -459,7 +414,6 @@
 
     .pairing{
       overflow:hidden;border-radius:22px;background-color:var(--glass);
-      -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
       border:1px solid var(--glass-border);box-shadow:var(--shadow-card);
       padding:18px;margin-bottom:14px;font-size:13px;
     }
@@ -497,7 +451,6 @@
     .hero{
       overflow:hidden;border-radius:26px;padding:18px 18px 16px;margin-bottom:14px;
       background-color:var(--glass);
-      -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
       border:1px solid var(--glass-border);
       box-shadow:var(--shadow-card);
     }
@@ -542,9 +495,9 @@
     .clock-wrap{padding:18px 2px 15px}
     .clock{
       font-variant-numeric:tabular-nums;
-      font-family:"SF Mono","Cascadia Mono","JetBrains Mono",Consolas,ui-monospace,monospace;
-      font-size:clamp(38px,12.6vw,50px);font-weight:300;letter-spacing:-2px;line-height:1.06;white-space:nowrap;
-      text-shadow:var(--clock-shadow);
+      font-feature-settings:"zero" 0,"tnum" 1;
+      font-family:"SF Pro Display","Bahnschrift","Segoe UI Variable Display","SF Mono",Consolas,system-ui,sans-serif;
+      font-size:clamp(40px,13vw,52px);font-weight:400;letter-spacing:-0.8px;line-height:1.06;white-space:nowrap;
     }
     .clock-label{font-size:11.5px;color:var(--muted);margin-top:5px}
 
@@ -593,7 +546,6 @@
       display:flex;align-items:center;gap:12px;
       border:1px solid var(--line);border-radius:20px;
       background-color:var(--glass);
-      -webkit-backdrop-filter:var(--blur-sm);backdrop-filter:var(--blur-sm);
       color:var(--text);padding:14px;min-height:76px;text-align:left;
       box-shadow:var(--shadow-btn);
       transition:transform .18s var(--ease-spring);
@@ -612,6 +564,9 @@
     .action.primary[data-available="true"] .btn-grad-light{opacity:1}
     .action.primary[data-available="true"] .btn-grad-dark{opacity:var(--layer-dark)}
     .action > .icon,.action > .meta{position:relative;z-index:1}
+    @media(hover:hover) and (pointer:fine){
+      .action:hover:enabled{border-color:var(--line-strong)}
+    }
     .action:active:enabled{transform:scale(.96)}
 
     .action .icon{
@@ -686,11 +641,10 @@
     /* Combined bottom settings & device glass card */
     .panel-card{
       overflow:hidden;border-radius:22px;background-color:var(--glass);
-      -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
       border:1px solid var(--glass-border);box-shadow:var(--shadow-card);
     }
     .panel-card > *{position:relative;z-index:1}
-    .sound{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 16px}
+    .sound{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px}
     .sound b{font-size:13.5px;font-weight:600;display:block;letter-spacing:-.15px}
     .sound p{font-size:11px;color:var(--muted);margin:2.5px 0 0}
 
@@ -714,28 +668,30 @@
     .switch input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 
     .card-sep{height:1px;background-color:var(--line);margin:0 16px}
-    .pairing-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;font-size:11px;color:var(--muted)}
+    .pairing-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;font-size:11px;color:var(--muted)}
     .pairing-footer button{
       flex-shrink:0;border-radius:99px;padding:4px 12px;min-height:29px;font-size:11px;
       background-color:var(--glass-inset);border-color:var(--line);color:var(--text-sec);
       box-shadow:var(--shadow-pill);
     }
-    .pairing-footer button:hover:enabled{color:var(--red);border-color:var(--red-border);background-color:var(--red-bg)}
+    @media(hover:hover) and (pointer:fine){
+      .pairing-footer button:hover:enabled{color:var(--red);border-color:var(--red-border);background-color:var(--red-bg)}
+    }
+    .pairing-footer button:active:enabled{color:var(--red);border-color:var(--red-border);background-color:var(--red-bg)}
     .pairing-footer button:disabled{opacity:.45;box-shadow:var(--shadow-btn-disabled)}
 
     .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
     .foot{font-size:10px;text-align:center;line-height:1.8;color:var(--muted);margin:15px 0 0;opacity:.88}
 
-    /* Floating glass pill toast */
+    /* Floating toast */
     .toast{
       position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;
-      transform:translate(-50%,12px) scale(.96);max-width:90vw;
+      transform:translate(-50%,12px) scale(.96);max-width:min(360px,calc(100vw - 32px));
       background-color:var(--toast-bg);color:var(--toast-color);
-      -webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);
       border:1px solid var(--toast-border);box-shadow:var(--toast-shadow);
-      border-radius:99px;padding:10px 18px;font-size:12px;font-weight:500;
+      border-radius:18px;padding:10px 18px;font-size:12px;font-weight:500;line-height:1.45;
       opacity:0;pointer-events:none;z-index:10;text-align:center;
-      transition:opacity .24s ease,transform .28s var(--ease-spring);
+      transition:opacity .22s ease,transform .26s var(--ease-spring);
     }
     .toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
 
@@ -753,25 +709,16 @@
 <body>
 <div id="ambient" class="ambient" aria-hidden="true">
   <div class="backdrop-layer backdrop-light">
-    <div class="orb orb-a"></div>
-    <div class="orb orb-b"></div>
-    <div class="orb orb-c"></div>
-    <div class="orb orb-d"></div>
     <div class="orb-state orb-state-ready"></div>
     <div class="orb-state orb-state-live"></div>
     <div class="orb-state orb-state-paused"></div>
   </div>
   <div class="backdrop-layer backdrop-dark">
-    <div class="orb orb-a"></div>
-    <div class="orb orb-b"></div>
-    <div class="orb orb-c"></div>
-    <div class="orb orb-d"></div>
     <div class="orb-state orb-state-ready"></div>
     <div class="orb-state orb-state-live"></div>
     <div class="orb-state orb-state-paused"></div>
   </div>
 </div>
-<div class="grain" aria-hidden="true"></div>
 <main>
   <header class="top">
     <div class="brand"><div class="logo" aria-hidden="true"><span class="logo-core"></span></div><div><b>OBS Monitor</b><small>手机遥控台</small></div></div>
@@ -891,15 +838,14 @@
     const root = document.documentElement;
     const isDark = theme === 'dark';
     clearTimeout(themeSwitchTimer);
+    syncRootColorScheme(isDark);
     if (animate && root && root.classList) {
       root.classList.add('theme-switching');
       themeSwitchTimer = setTimeout(() => {
         if (root.classList) root.classList.remove('theme-switching');
-        syncRootColorScheme(theme === 'dark');
-      }, 340);
-    } else {
-      if (root && root.classList) root.classList.remove('theme-switching');
-      syncRootColorScheme(isDark);
+      }, 240);
+    } else if (root && root.classList) {
+      root.classList.remove('theme-switching');
     }
     root.dataset.theme = theme;
     const themeBtn = $('theme');
@@ -1139,15 +1085,19 @@
     const bytes = Number.isFinite(current.bytes) && current.bytes > 0 ? current.bytes : 0;
     const rawGb = Number.isFinite(current.threshold_gb) ? current.threshold_gb : thresholdBytes / 1073741824;
     const gb = Number(rawGb.toFixed(1));
-    $('limit').textContent = current.alert_enabled ? `提醒于 ${gb.toLocaleString()} GB` : '大小提醒已关闭';
+    const limitText = current.alert_enabled ? `提醒于 ${gb.toLocaleString()} GB` : '大小提醒已关闭';
+    if ($('limit').textContent !== limitText) $('limit').textContent = limitText;
     const percent = current.alert_enabled ? Math.min(100, bytes / thresholdBytes * 100) : 0;
-    $('fill').style.width = percent + '%';
+    const widthText = percent + '%';
+    if ($('fill').style.width !== widthText) $('fill').style.width = widthText;
     const barColor = !live ? 'var(--muted)' : (current.active && current.paused) ? 'var(--warning)' : current.active ? 'var(--red)' : 'var(--accent)';
     const fillColor = !live || !current.alert_enabled ? 'var(--muted)' : (percent >= 100 ? 'var(--red)' : barColor);
     const shouldGlow = Boolean(live && current.alert_enabled && percent > 0);
-    $('fill').style.background = fillColor;
-    $('fill').style.color = shouldGlow ? fillColor : 'transparent';
-    $('fill').dataset.glow = String(shouldGlow);
+    const glowColor = shouldGlow ? fillColor : 'transparent';
+    const glowFlag = String(shouldGlow);
+    if ($('fill').style.background !== fillColor) $('fill').style.background = fillColor;
+    if ($('fill').style.color !== glowColor) $('fill').style.color = glowColor;
+    if ($('fill').dataset.glow !== glowFlag) $('fill').dataset.glow = glowFlag;
     $('sizeHint').textContent = !live ? (current.data_age_ms === null ? '等待连接 OBS' : '数据已过期，等待重新连接 OBS') : (current.alert_enabled && current.alerted) ? '本次录制已触发大小提醒' :
       hasLastSession ? '上次录制数据 · 开始新录制后重置' : 'OBS 累计输出量，每 0.8 秒刷新';
     if (!soundBusy) $('sound').checked = current.sound_enabled;
@@ -1331,23 +1281,27 @@
       }
     }
   });
-  function resetStuckRetry() {
+  function resetStuckButtons() {
     if ($('retry').disabled && !$('retry').hidden && !statusFlight) {
       $('retry').disabled = false;
       $('retry').textContent = '重新连接电脑';
+    }
+    if ($('pairConnect').disabled && !$('pairing').hidden && !statusFlight) {
+      $('pairConnect').disabled = false;
+      setButtonLabel($('pairConnect'), '连接电脑');
     }
   }
   function resumePage() {
     updateView();
     if (document.hidden) {
       cancelStatus();
-      resetStuckRetry();
+      resetStuckButtons();
       if (glareActive) scheduleGlare(false);
     } else if (!stopped) {
       pollFailures = 0;
       void poll(true);
     } else {
-      resetStuckRetry();
+      resetStuckButtons();
     }
   }
   window.addEventListener('pageshow', resumePage);
@@ -1366,8 +1320,10 @@
     if (candidate === token && !stopped) return;
     notice('');
     if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'false');
-    $('pairConnect').disabled = true;
-    setButtonLabel($('pairConnect'), '正在连接…');
+    if (!document.hidden) {
+      $('pairConnect').disabled = true;
+      setButtonLabel($('pairConnect'), '正在连接…');
+    }
     pairingGeneration++;
     resetInFlight();
     token = candidate;
