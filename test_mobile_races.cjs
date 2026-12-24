@@ -573,6 +573,48 @@ async function hostExpiryDisablesForgetAndNoticeAvoidsRedundantWrites() {
   assert.equal(h.requests.filter(r => r.url === '/api/unpair').length, 0);
 }
 
+async function uncertainFlagAndRemotePendingActionSync() {
+  const h = harness();
+  await h.initial();
+  const click = h.button('pause').listeners.click();
+  await h.respond(h.pending('/api/control'), {ok: false, uncertain: true, message: '连接中断，操作结果未知'}, 409);
+  await click;
+  assert.ok(h.buttons.every(b => b.disabled), 'uncertain flag must lock controls until status reconciles');
+  assert.equal(h.ids.commandState.textContent, '正在确认操作结果…');
+  await h.respond(h.pending('/api/status'), state(2, false, {busy: true, pending_action: 'stop'}));
+  assert.equal(h.button('stop').dataset.pending, 'true');
+  assert.equal(h.button('pause').dataset.pending, 'false');
+  assert.equal(h.ids.commandState.textContent, '电脑正在确认结束录制…');
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(3, false, {busy: false, pending_action: ''}));
+  assert.equal(h.button('stop').dataset.pending, 'false');
+  assert.equal(h.button('pause').disabled, false);
+  assert.equal(h.ids.commandState.textContent, '与电脑状态同步');
+}
+
+async function updateViewAvoidsRedundantDomWritesOnIdenticalPoll() {
+  const h = harness();
+  await h.initial();
+  const counts = {};
+  for (const key of ['state', 'clock', 'size', 'commandState']) {
+    let val = h.ids[key].textContent;
+    counts[key] = 0;
+    Object.defineProperty(h.ids[key], 'textContent', {
+      get: () => val,
+      set: next => {counts[key]++; val = next;},
+    });
+  }
+  let pairVal = h.ids.pairLink.value || '';
+  counts.pairLink = 0;
+  Object.defineProperty(h.ids.pairLink, 'value', {
+    get: () => pairVal,
+    set: next => {counts.pairLink++; pairVal = next;},
+  });
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(2));
+  assert.deepEqual(counts, {state: 0, clock: 0, size: 0, commandState: 0, pairLink: 0});
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -596,7 +638,9 @@ if (require.main === module) (async()=>{
     uncertainHttpStatusLocksControlsUntilStatusReconciles,
     ambientStateClassAndProgressGlowTrackRecordingState,
     mobileHtmlStaticContractsEliminateBlurAndPreserveSafety,
-    hostExpiryDisablesForgetAndNoticeAvoidsRedundantWrites]) {
+    hostExpiryDisablesForgetAndNoticeAvoidsRedundantWrites,
+    uncertainFlagAndRemotePendingActionSync,
+    updateViewAvoidsRedundantDomWritesOnIdenticalPoll]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

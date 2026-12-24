@@ -3205,6 +3205,174 @@ class DesktopTests(unittest.TestCase):
                 [("error", "OBS 未返回有效的 outputBytes，无法确认实时录制数据")],
             )
 
+    def test_request_sent_disconnect_raises_result_unknown_marks_disconnected_and_returns_502_uncertain(self):
+        controller = core.OBSController(settings.AppConfig())
+        fake_client = MagicMock()
+        fake_client.get_record_status.return_value = {
+            "outputActive": True,
+            "outputPaused": False,
+            "outputBytes": 100,
+            "outputDuration": 500,
+        }
+        fake_client.get_frame_interval.return_value = 1 / 60
+        fake_client.request.side_effect = ConnectionError("dropped")
+        controller._client = fake_client
+        future = Future()
+        with self.assertRaises(ConnectionError):
+            controller._execute("pause", future, time.monotonic())
+        with self.assertRaises(core.OBSResultUnknownError):
+            future.result()
+        snap = controller.snapshot()
+        self.assertFalse(snap["connected"])
+        self.assertFalse(snap["busy"])
+        self.assertEqual(snap["pending_action"], "")
+
+        unknown_future = Future()
+        unknown_future.set_exception(core.OBSResultUnknownError("连接中断，操作结果未知"))
+        server = RemoteServer(controller, host="127.0.0.1", port=0)
+        server.start()
+        try:
+            with patch.object(controller, "submit", return_value=unknown_future):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{server.port}/api/control",
+                    data=b'{"action":"pause"}',
+                    headers={"Content-Type": "application/json", "X-OBS-Token": server.token},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=3)
+            self.assertEqual(ctx.exception.code, 502)
+            body = json.loads(ctx.exception.read().decode("utf-8"))
+            self.assertFalse(body["ok"])
+            self.assertTrue(body["uncertain"])
+            self.assertIn("未知", body["message"])
+        finally:
+            server.stop()
+
+    def test_retry_backoff_clears_stale_wake_signal_before_waiting(self):
+        bad_client = MagicMock()
+        bad_client.connect.side_effect = core.OBSRequestError("OBS 认证失败，请检查密码")
+        ctrl = core.OBSController(settings.AppConfig(), client_factory=lambda *a: bad_client, interval=0.05)
+        wake_states = []
+
+        def fake_wait(timeout):
+            wake_states.append((ctrl._wake.is_set(), timeout))
+            if len(wake_states) >= 2:
+                ctrl._stop.set()
+            return False
+
+        ctrl._wake.set()
+        with patch.object(ctrl._wake, "wait", side_effect=fake_wait):
+            ctrl._run()
+        self.assertEqual(wake_states, [(False, 4.0), (False, 8.0)])
+
+    def test_recv_json_rejects_excessive_consecutive_control_frames(self):
+        import websocket
+        client = core.OBSWebSocketClient("127.0.0.1", 4455, "")
+        fake_ws = MagicMock(spec=websocket.WebSocket)
+        fake_ws.readlock = threading.Lock()
+        fake_ws.recv_data.return_value = (websocket.ABNF.OPCODE_PING, b"ping")
+        client.ws = fake_ws
+        with self.assertRaisesRegex(ConnectionError, "控制帧异常"):
+            client._recv_json()
+        self.assertEqual(fake_ws.recv_data.call_count, 33)
+
+    def test_controller_exposes_pending_action_and_desktop_highlights_remote_action(self):
+        self.app.controller._observe({"outputActive": True, "outputPaused": False, "outputBytes": 200})
+        with self.app.controller._lock:
+            self.app.controller._state["busy"] = True
+            self.app.controller._state["pending_action"] = "pause"
+        self.app._tick()
+        self.assertEqual(self.app.action_buttons["pause"].property("pending"), "true")
+        self.assertEqual(self.app.action_buttons["stop"].property("pending"), "false")
+        self.assertIn("手机正在确认暂停录制", self.app.command_label.text())
+        with self.app.controller._lock:
+            self.app.controller._state["busy"] = False
+            self.app.controller._state["pending_action"] = ""
+        self.app._tick()
+        self.assertEqual(self.app.action_buttons["pause"].property("pending"), "false")
+        self.assertEqual(self.app.command_label.text(), "OBS 确认后生效")
+
+    def test_desktop_rendering_optimizations_and_pointer_reentry(self):
+        from PySide6.QtCore import QEvent, QPoint
+        from desktop_ui import GlassCard
+        self.app.show()
+        self.qt.processEvents()
+
+        # Progress bar skips repaint when colors are unchanged.
+        self.app.progress.set_visual_colors("#266fa1", (104, 88, 72, 32), (255, 255, 255, 130))
+        with patch.object(self.app.progress, "update") as prog_update:
+            self.app.progress.set_visual_colors("#266fa1", (104, 88, 72, 32), (255, 255, 255, 130))
+        prog_update.assert_not_called()
+
+        # Backdrop pointer updates only nearby cards and leaveEvent resets cache for reentry.
+        cards = self.app.findChildren(GlassCard)
+        self.assertGreaterEqual(len(cards), 5)
+        with patch.object(self.app.workspace, "_point_affects_card", return_value=False) as affects:
+            self.app.workspace.set_pointer_pos(QPoint(5, 5))
+        self.assertTrue(affects.called)
+        self.app._last_pointer_points[self.app.workspace] = QPoint(5, 5)
+        self.qt.sendEvent(self.app, QEvent(QEvent.Type.Leave))
+        self.assertNotIn(self.app.workspace, self.app._last_pointer_points)
+        self.assertIsNone(self.app.workspace.pointer_pos())
+
+        # GlassDialog releases offscreen pixmaps on hide.
+        self.app.show_help()
+        help_dlg = self.app.help_window
+        self.qt.processEvents()
+        _ = help_dlg.backdrop.blurred_pixmap()
+        self.assertIsNotNone(help_dlg.backdrop._raw_pixmap)
+        help_dlg.hide()
+        self.qt.processEvents()
+        self.assertIsNone(help_dlg.backdrop._raw_pixmap)
+        self.assertIsNone(help_dlg.backdrop._blur_pixmap)
+
+        # Inactive windows skip ambient phase drift updates.
+        initial_phase = self.app._ambient_phase
+        with patch("desktop_ui.animations_enabled", return_value=True), \
+             patch.object(self.app, "isActiveWindow", return_value=False):
+            self.app._step_ambient()
+        self.assertEqual(self.app._ambient_phase, initial_phase)
+
+    def test_validated_spinboxes_force_c_locale_and_dialogs_use_current_screen(self):
+        from PySide6.QtCore import QLocale, QRect
+        from PySide6.QtWidgets import QDoubleSpinBox, QMessageBox, QPushButton, QSpinBox
+        previous_locale = QLocale()
+        QLocale.setDefault(QLocale("de_DE"))
+        try:
+            self.app.open_settings()
+            dlg = self.app.settings_window
+            dlg.show()
+            self.qt.processEvents()
+            obs_port_spin = dlg.findChildren(QSpinBox)[0]
+            threshold_spin = dlg.findChild(QDoubleSpinBox)
+            self.assertEqual(obs_port_spin.locale().language(), QLocale.Language.C)
+            self.assertEqual(threshold_spin.locale().language(), QLocale.Language.C)
+            threshold_spin.setValue(3.5)
+            self.assertIn("3.5", threshold_spin.lineEdit().text())
+            self.assertNotIn(",", threshold_spin.lineEdit().text())
+            save_btn = next(b for b in dlg.findChildren(QPushButton) if b.text() == "保存并应用")
+            saved = []
+            with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+                 patch.object(QMessageBox, "warning") as warn:
+                save_btn.click()
+            warn.assert_not_called()
+            self.assertAlmostEqual(saved[0].threshold_gb, 3.5, places=1)
+        finally:
+            QLocale.setDefault(previous_locale)
+
+        # Closing main window while warning is open must not crash refocus logic.
+        self.app.open_settings()
+        dlg2 = self.app.settings_window
+        save_btn2 = next(b for b in dlg2.findChildren(QPushButton) if b.text() == "保存并应用")
+        dlg2.findChildren(QSpinBox)[0].lineEdit().setText("0")
+        with patch.object(QMessageBox, "warning", side_effect=lambda *a: self.app.close()):
+            save_btn2.click()
+
+        fake_screen = MagicMock()
+        fake_screen.availableGeometry.return_value = QRect(0, 0, 1280, 720)
+        with patch.object(self.app, "screen", return_value=fake_screen):
+            self.assertEqual(self.app._current_screen_geometry(), QRect(0, 0, 1280, 720))
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):

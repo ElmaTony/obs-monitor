@@ -934,6 +934,19 @@
   let pairingGeneration = 0, reconcilePollGeneration = 0;
   let latestControlBudget = 10000;
   const ACTION_LABELS = {start: '开始录制', pause: '暂停录制', resume: '继续录制', stop: '结束录制'};
+  const actionButtons = [...document.querySelectorAll('[data-action]')];
+  function setText(element, value) {
+    if (element && element.textContent !== value) element.textContent = value;
+  }
+  function setAttr(element, name, value) {
+    if (!element || typeof element.setAttribute !== 'function') return;
+    if (typeof element.getAttribute !== 'function' || element.getAttribute(name) !== value) {
+      element.setAttribute(name, value);
+    }
+  }
+  function setBoolProp(element, prop, value) {
+    if (element && element[prop] !== value) element[prop] = value;
+  }
 
   function setButtonLabel(button, label) {
     if (!button) return;
@@ -996,6 +1009,7 @@
       if (!response.ok) {
         const error = new Error(value.message || '操作失败');
         error.status = response.status;
+        error.uncertain = Boolean(value.uncertain);
         throw error;
       }
       return value;
@@ -1025,19 +1039,24 @@
     return !current || Math.max(0, now() - receivedAt, Date.now() - receivedWallAt) > 3000;
   }
   function enableButtons() {
-    document.querySelectorAll('[data-action]').forEach(button => {
+    const remotePending = current && current.busy && current.pending_action ? current.pending_action : '';
+    const activePending = pendingControl ? pendingAction : remotePending;
+    actionButtons.forEach(button => {
       const action = button.dataset.action;
       const available = Boolean(current && !expired() && !pendingControl && !reconcilingControl && !pairingBusy && !current.busy && current.allowed[action]);
-      button.disabled = !available;
-      button.dataset.available = String(available);
-      button.dataset.pending = String(pendingControl && pendingAction === action);
-      button.setAttribute('aria-disabled', String(!available));
+      setBoolProp(button, 'disabled', !available);
+      const availStr = String(available);
+      if (button.dataset.available !== availStr) button.dataset.available = availStr;
+      const pendStr = String(Boolean(activePending) && activePending === action);
+      if (button.dataset.pending !== pendStr) button.dataset.pending = pendStr;
+      setAttr(button, 'aria-disabled', String(!available));
     });
     const pendingText = pendingAction && ACTION_LABELS[pendingAction] ? `正在确认${ACTION_LABELS[pendingAction]}…` : '正在等待 OBS 确认…';
-    $('commandState').textContent = $('pairing').hidden === false ? '尚未配对' :
+    const remotePendingText = remotePending && ACTION_LABELS[remotePending] ? `电脑正在确认${ACTION_LABELS[remotePending]}…` : '电脑正在处理操作…';
+    setText($('commandState'), $('pairing').hidden === false ? '尚未配对' :
       pairingBusy ? '正在更新设备配对…' : pendingControl ? pendingText :
-      reconcilingControl ? '正在确认操作结果…' : current?.busy ? '电脑正在处理操作…' : expired() ? '等待最新状态' : '与电脑状态同步';
-    $('forget').disabled = !current || hostExpired() || pendingControl || reconcilingControl || soundBusy || pairingBusy;
+      reconcilingControl ? '正在确认操作结果…' : current?.busy ? remotePendingText : expired() ? '等待最新状态' : '与电脑状态同步');
+    setBoolProp($('forget'), 'disabled', !current || hostExpired() || pendingControl || reconcilingControl || soundBusy || pairingBusy);
   }
   function formatActionError(error, fallback) {
     if (error.name === 'AbortError') return '操作结果尚未确认，正在更新当前状态。';
@@ -1048,20 +1067,20 @@
     if (!current) {
       lastLive = false;
       lastHostLive = false;
-      if (!pairingBusy) $('forget').textContent = '忘记此设备';
+      if (!pairingBusy) setText($('forget'), '忘记此设备');
       enableButtons();
       return;
     }
-    $('pairing').hidden = true;
-    $('retry').hidden = true;
-    $('retry').disabled = false;
-    $('retry').textContent = '重新连接电脑';
-    $('pairLink').value = '';
-    if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'false');
-    $('pairConnect').disabled = false;
+    setBoolProp($('pairing'), 'hidden', true);
+    setBoolProp($('retry'), 'hidden', true);
+    setBoolProp($('retry'), 'disabled', false);
+    setText($('retry'), '重新连接电脑');
+    if ($('pairLink').value !== '') $('pairLink').value = '';
+    setAttr($('pairLink'), 'aria-invalid', 'false');
+    setBoolProp($('pairConnect'), 'disabled', false);
     setButtonLabel($('pairConnect'), '连接电脑');
-    $('pairingStatus').textContent = '已配对 · 下次访问自动连接';
-    if (!pairingBusy) $('forget').textContent = '忘记此设备';
+    setText($('pairingStatus'), '已配对 · 下次访问自动连接');
+    if (!pairingBusy) setText($('forget'), '忘记此设备');
     const live = !expired();
     const hostLive = !hostExpired();
     const hasLastSession = !current.active && (current.bytes > 0 || current.duration_ms > 0);
@@ -1071,13 +1090,14 @@
     const isLive = live && current.active && !current.paused;
     const isPaused = live && current.active && current.paused;
     $('connection').classList.toggle('online', live);
-    $('connection').dataset.state = live ? 'online' : current.connected ? 'stale' : 'offline';
-    $('connection').lastElementChild.textContent = live ? 'OBS 已连接' : current.connected ? '数据已过期' : 'OBS 未连接';
-    $('state').textContent = live ? current.state_text : current.connected ? '数据已过期' : '未连接';
-    $('clock').textContent = current.duration_text;
-    $('clockLabel').textContent = hasLastSession ? '上次录制时长' : '录制时长';
-    $('size').textContent = current.size_text;
-    $('exactSize').textContent = current.size_exact_text + (live || current.data_age_ms === null ? '' : ' · 上次有效数据');
+    const connState = live ? 'online' : current.connected ? 'stale' : 'offline';
+    if ($('connection').dataset.state !== connState) $('connection').dataset.state = connState;
+    setText($('connection').lastElementChild, live ? 'OBS 已连接' : current.connected ? '数据已过期' : 'OBS 未连接');
+    setText($('state'), live ? current.state_text : current.connected ? '数据已过期' : '未连接');
+    setText($('clock'), current.duration_text);
+    setText($('clockLabel'), hasLastSession ? '上次录制时长' : '录制时长');
+    setText($('size'), current.size_text);
+    setText($('exactSize'), current.size_exact_text + (live || current.data_age_ms === null ? '' : ' · 上次有效数据'));
     $('hero').classList.toggle('ready', isReady);
     $('hero').classList.toggle('live', isLive);
     $('hero').classList.toggle('paused', isPaused);
@@ -1087,7 +1107,7 @@
     const rawGb = Number.isFinite(current.threshold_gb) ? current.threshold_gb : thresholdBytes / 1073741824;
     const gb = Number(rawGb.toFixed(1));
     const limitText = current.alert_enabled ? `提醒于 ${gb.toLocaleString()} GB` : '大小提醒已关闭';
-    if ($('limit').textContent !== limitText) $('limit').textContent = limitText;
+    setText($('limit'), limitText);
     const percent = current.alert_enabled ? Math.min(100, bytes / thresholdBytes * 100) : 0;
     const widthText = percent + '%';
     if ($('fill').style.width !== widthText) $('fill').style.width = widthText;
@@ -1099,10 +1119,10 @@
     if ($('fill').style.background !== fillColor) $('fill').style.background = fillColor;
     if ($('fill').style.color !== glowColor) $('fill').style.color = glowColor;
     if ($('fill').dataset.glow !== glowFlag) $('fill').dataset.glow = glowFlag;
-    $('sizeHint').textContent = !live ? (current.data_age_ms === null ? '等待连接 OBS' : '数据已过期，等待重新连接 OBS') : (current.alert_enabled && current.alerted) ? '本次录制已触发大小提醒' :
-      hasLastSession ? '上次录制数据 · 开始新录制后重置' : 'OBS 累计输出量，每 0.8 秒刷新';
-    if (!soundBusy) $('sound').checked = current.sound_enabled;
-    $('sound').disabled = !hostLive || soundBusy || pairingBusy;
+    setText($('sizeHint'), !live ? (current.data_age_ms === null ? '等待连接 OBS' : '数据已过期，等待重新连接 OBS') : (current.alert_enabled && current.alerted) ? '本次录制已触发大小提醒' :
+      hasLastSession ? '上次录制数据 · 开始新录制后重置' : 'OBS 累计输出量，每 0.8 秒刷新');
+    if (!soundBusy) setBoolProp($('sound'), 'checked', current.sound_enabled);
+    setBoolProp($('sound'), 'disabled', !hostLive || soundBusy || pairingBusy);
     notice(current.message || (!live && current.connected ? '正在重新确认电脑状态…' : ''));
     enableButtons();
   }
@@ -1217,7 +1237,7 @@
     return flight.promise;
   }
 
-  document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', async () => {
+  actionButtons.forEach(button => button.addEventListener('click', async () => {
     const action = button.dataset.action;
     if (button.disabled || pendingControl || reconcilingControl || pairingBusy || !current || expired() || current.busy || !current.allowed[action]) return;
     const controller = new AbortController(), flight = {controller};
@@ -1235,7 +1255,7 @@
     } catch (error) {
       if (error.obsolete) return;
       if (error.status === 401) {requirePairing(error.message); return;}
-      const uncertainStatus = error.status === 408 || error.status === 500 || error.status === 502 || error.status === 503 || error.status === 504;
+      const uncertainStatus = error.uncertain || error.status === 408 || error.status === 500 || error.status === 502 || error.status === 503 || error.status === 504;
       if (error.name === 'AbortError' || uncertainStatus || (!error.status && !error.localError)) {
         reconcilingControl = true;
         reconcilePollGeneration = statusGeneration + 1;
@@ -1325,6 +1345,7 @@
     if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'false');
     pairingGeneration++;
     resetInFlight();
+    cancelStatus();
     $('forget').textContent = '忘记此设备';
     enableButtons();
     if (!document.hidden) {
@@ -1379,6 +1400,7 @@
       setButtonLabel($('pairConnect'), '正在连接…');
       pairingGeneration++;
       resetInFlight();
+      cancelStatus();
       token = nextToken;
       rememberToken(token);
       replaceUrl(location.pathname + '#token=' + encodeURIComponent(token));

@@ -586,6 +586,20 @@ async function invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignore
   assert.equal(vm.runInContext('latestControlBudget', h.context), 10000);
 }
 
+async function hiddenHashchangeCancelsInFlightOldTokenPoll() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  const oldReq = h.pending('/api/status');
+  assert.ok(oldReq);
+  assert.equal(oldReq.options.signal.aborted, false);
+  h.document.hidden = true;
+  const freshToken = 'B'.repeat(43);
+  h.context.location.hash = '#token=' + freshToken;
+  h.events.hashchange();
+  await flush();
+  assert.equal(oldReq.options.signal.aborted, true, 'Background hashchange must abort in-flight old-token poll');
+  assert.equal(vm.runInContext('token', h.context), freshToken);
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -613,7 +627,8 @@ async function invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignore
     stuckPairConnectButtonResetsWhenBackgrounded,
     forgettingDeviceBlocksResumeAndOfflinePolling,
     hashchangeClearsPendingUiAndDisablesRetryWhenOffline,
-    invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignored];
+    invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignored,
+    hiddenHashchangeCancelsInFlightOldTokenPoll];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

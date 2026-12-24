@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2.5.0
+
+- 重构桌面端模块化架构：将原 3,412 行的 `desktop_ui.py` 拆分为 `desktop_theme.py`（主题调色板、离屏液态玻璃渲染、矢量图标引擎与缓存 QSS 样式表）、`desktop_widgets.py`（自定义液态玻璃控件、区域无关数值框与弹窗组件）和精简后的 `desktop_ui.py`（主窗口状态同步、事件编排与弹窗逻辑），保留全部原有导出符号向后兼容。
+- 全面优化桌面与手机端渲染性能：`desktop_theme.render_ambient_backdrops()` 改为 1/4 分辨率绘制柔光环境光球再平滑放大叠加 1:1 抗色带微噪点（像素填充量降至原来的 1/16），`build_stylesheet()` 增加 `lru_cache` 缓存；`GlassProgressBar.set_visual_colors()` 增加差量键缓存消除每 120ms 空转重绘；`GlassBackdrop.set_pointer_pos()` 改为仅重绘受掠光影响范围的可见卡片；`GlassDialog` 隐藏时主动释放离屏背景缓存；`_step_ambient()` 在主窗与弹窗均非激活状态时暂停光斑相位推进；手机端缓存 `actionButtons` 并引入 `setText` / `setAttr` / `setBoolProp` 全量差量 DOM 更新，消除每 0.8 秒空闲轮询的无效写入。
+- 修复后端与跨端状态一致性缺陷：新增 `OBSResultUnknownError(ConnectionError)`，在已发送录制命令后断连时立即将控制器标记为断线，并由 `RemoteServer` 对未知结果返回 HTTP `502` 与 `uncertain: true`（手机端据此双保险锁定控制直至对账确认）；控制器暴露 `pending_action`，两端同步精准高亮对方发起并等待确认的动作按钮与文案；修复 `OBSController._run()` 退避等待前残留 `_wake` 信号穿透 4–15 秒认证退避的问题，并在命令执行完成后重置 `next_poll` 避免多余立即轮询；修复 `OBSWebSocketClient._recv_json()` 连续超量 PING/PONG 控制帧（>32 帧）防死循环。
+- 修复桌面与手机端多项交互边界缺陷：`ValidatedSpinBox` 与 `ValidatedDoubleSpinBox` 强制 `QLocale.c()` 并禁用千分位分隔符，避免逗号小数点区域导致阈值无法校验保存，同时在 `ValidatedSpinBox.stepBy()` 归一化后同步调用 `interpretText()`；弹窗尺寸查询改用主窗当前所在屏幕 `self.screen()`；`leaveEvent()` 与 `WindowDeactivate` 统一清理指针缓存修复同点重入掠光不亮，移除绕过节流的重复鼠标事件；保护 `apply_theme()` 与 `open_settings()` 警示框关闭后的销毁对象访问；`platform_support.animations_enabled()` 与 `instance_guard.py` 改用独立 `WinDLL("user32")` 并显式声明参数/返回类型；手机端 `hashchange` 与 `connectByLink()` 在 `resetInFlight()` 后显式调用 `cancelStatus()`，防止后台切链遗留旧 token 轮询。
+- 新增 6 项 Python 回归测试与 3 项手机脚本测试（总计 305 项 Python 测试与 85 项手机脚本测试）。
+
 ## 2.4.4
 
 - 修复桌面设置弹窗数值输入失焦静默还原缺陷：新增 `ValidatedSpinBox` 与 `ValidatedDoubleSpinBox`，在鼠标离开或点击保存导致失焦时原样保留空值、越界值及超小数位输入，杜绝 Qt 自动 `interpretText()` 默默回退旧值放行错误保存；无单位阈值（如 `3.5`）失焦自动规范为 `3.5 GB` 并在步进前同步解释输入；`settings.py` 的 `_INVISIBLE_EDGE_CHARS` 补齐全角空格 `\u3000` 使 OBS 地址清理规则全链路统一；端口占用/监听失败与凭据过长报错自动聚焦对应输入框；步进按钮补充手型光标。

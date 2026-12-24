@@ -20,6 +20,11 @@ class OBSRequestError(RuntimeError):
     pass
 
 
+class OBSResultUnknownError(ConnectionError):
+    """Raised when a control request may have reached OBS before disconnect."""
+    pass
+
+
 def _create_ws_connection(url, **options):
     options.setdefault("http_no_proxy", ["*"])
     return websocket.create_connection(url, **options)
@@ -57,14 +62,16 @@ class OBSWebSocketClient:
         ws = self.ws if ws is None else ws
         if ws is None:
             raise ConnectionError("OBS 连接已断开")
+        control_frames = 0
         while True:
+            is_control = False
             try:
                 if isinstance(ws, websocket.WebSocket):
                     with ws.readlock:
                         opcode, raw_data = ws.recv_data()
                     if opcode in (websocket.ABNF.OPCODE_PING, websocket.ABNF.OPCODE_PONG):
-                        continue
-                    if opcode == websocket.ABNF.OPCODE_CLOSE:
+                        is_control = True
+                    elif opcode == websocket.ABNF.OPCODE_CLOSE:
                         if handshake and isinstance(raw_data, (bytes, bytearray)) and len(raw_data) >= 2:
                             code = struct.unpack("!H", raw_data[:2])[0]
                             if code == 4009:
@@ -74,7 +81,7 @@ class OBSWebSocketClient:
                             if code in (4002, 4003, 4004, 4005, 4006, 4007, 4010, 4011):
                                 raise OBSRequestError(f"OBS WebSocket 握手被拒绝（错误码 {code}）")
                         raise ConnectionError("OBS 连接已断开")
-                    if opcode == websocket.ABNF.OPCODE_TEXT:
+                    elif opcode == websocket.ABNF.OPCODE_TEXT:
                         raw = raw_data.decode("utf-8") if isinstance(raw_data, (bytes, bytearray)) else raw_data
                     elif opcode == websocket.ABNF.OPCODE_BINARY:
                         raw = raw_data
@@ -90,6 +97,12 @@ class OBSWebSocketClient:
                 raise ConnectionError("OBS 连接已断开") from exc
             except UnicodeDecodeError as exc:
                 raise ConnectionError("OBS 返回了无法解析的消息") from exc
+            if is_control:
+                control_frames += 1
+                if control_frames > 32:
+                    raise ConnectionError("OBS 控制帧异常，连接已断开")
+                continue
+            control_frames = 0
             if raw is None or raw == "" or raw == b"":
                 raise ConnectionError("OBS 连接已断开")
             try:
@@ -279,7 +292,8 @@ class OBSController:
         self._config_lock = threading.RLock()
         self._config_override = {}
         self._state = {"connected": False, "active": False, "paused": False, "bytes": 0,
-                       "duration_ms": 0, "message": "正在连接 OBS…", "last_file": "", "busy": False}
+                       "duration_ms": 0, "message": "正在连接 OBS…", "last_file": "", "busy": False,
+                       "pending_action": ""}
         self._commands = queue.Queue(maxsize=16)
         self._stop = threading.Event()
         self._reconnect = threading.Event()
@@ -367,7 +381,7 @@ class OBSController:
     def stop(self):
         with self._lock:
             self._stop.set()
-            self._state.update(connected=False, busy=False, message="软件已关闭")
+            self._state.update(connected=False, busy=False, pending_action="", message="软件已关闭")
             client = self._client
         self._wake.set()
         if client:
@@ -584,6 +598,7 @@ class OBSController:
                 allowed_now = self.snapshot()["allowed"][action]
                 if allowed_now:
                     self._state["busy"] = True
+                    self._state["pending_action"] = action
             for kind, payload in preflight_events:
                 self.on_event(kind, payload)
             if not allowed_now:
@@ -668,6 +683,7 @@ class OBSController:
                     raise OBSRequestError("软件已关闭或连接已重置，操作结果未确认")
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
+                self._state["pending_action"] = ""
                 final_state = self.snapshot()
             future.set_result({"ok": True, "message": LABELS[action] + "成功", "state": final_state})
             self.on_event("action", action)
@@ -677,14 +693,18 @@ class OBSController:
             with self._lock:
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
+                self._state["pending_action"] = ""
             future.set_exception(exc)
             self.on_event("error", str(exc))
         except Exception as exc:
             with self._lock:
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
+                self._state["pending_action"] = ""
+                if request_sent:
+                    self._state["connected"] = False
             if request_sent:
-                future.set_exception(ConnectionError("连接中断，操作结果未知；请查看 OBS 状态后再操作"))
+                future.set_exception(OBSResultUnknownError("连接中断，操作结果未知；请查看 OBS 状态后再操作"))
             elif isinstance(exc, ValueError) and not isinstance(exc, (json.JSONDecodeError, UnicodeError)):
                 with self._lock:
                     self._last_error = f"无法连接 OBS：{exc}"
@@ -697,6 +717,7 @@ class OBSController:
             with self._lock:
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
+                self._state["pending_action"] = ""
 
     def _fail_pending(self, message):
         while True:
@@ -751,6 +772,7 @@ class OBSController:
                         command = None
                     if command:
                         self._execute(*command)
+                        next_poll = time.monotonic() + self.interval
                         continue
                     if time.monotonic() >= next_poll:
                         data = client.get_record_status()
@@ -768,7 +790,7 @@ class OBSController:
                 with self._lock:
                     intentional = self._stop.is_set() or self._reconnect.is_set()
                     if intentional:
-                        self._state.update(connected=False, busy=False)
+                        self._state.update(connected=False, busy=False, pending_action="")
                         emit_error = False
                         auth_backoff = 0.0
                     else:
@@ -777,7 +799,7 @@ class OBSController:
                             if isinstance(exc, OBSRequestError)
                             else "未连接 OBS · 请打开 OBS 并检查 WebSocket 设置"
                         )
-                        self._state.update(connected=False, busy=False, message=status_message)
+                        self._state.update(connected=False, busy=False, pending_action="", message=status_message)
                         emit_error = message != self._last_error
                         if emit_error:
                             self._last_error = message
@@ -797,6 +819,10 @@ class OBSController:
                 if client:
                     client.close()
                 self._fail_pending("OBS 连接已重置，请查看当前状态后重新操作")
-            if not self._stop.is_set() and not self._reconnect.is_set():
+            with self._lock:
+                should_wait = not self._stop.is_set() and not self._reconnect.is_set()
+                if should_wait:
+                    self._wake.clear()
+            if should_wait:
                 self._wake.wait(retry_delay)
                 self._wake.clear()

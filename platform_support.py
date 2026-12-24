@@ -70,10 +70,23 @@ def clear_title_bar_cache(handle):
     _TITLE_BAR_CACHE.pop(handle, None)
 
 
+@lru_cache(maxsize=1)
+def _user32():
+    dll = ctypes.WinDLL("user32")
+    dll.SystemParametersInfoW.argtypes = (
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.c_void_p,
+        wintypes.UINT,
+    )
+    dll.SystemParametersInfoW.restype = wintypes.BOOL
+    return dll
+
+
 def animations_enabled():
     try:
         enabled = wintypes.BOOL(True)
-        if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0):
+        if _user32().SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0):
             return bool(enabled.value)  # SPI_GETCLIENTAREAANIMATION
     except (AttributeError, OSError):
         pass

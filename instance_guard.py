@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import hashlib
 import sys
 
@@ -30,7 +31,10 @@ class SingleInstance(QObject):
         if connected:
             if sys.platform == "win32":
                 try:
-                    ctypes.windll.user32.AllowSetForegroundWindow(-1)
+                    user32 = ctypes.WinDLL("user32")
+                    user32.AllowSetForegroundWindow.argtypes = (wintypes.DWORD,)
+                    user32.AllowSetForegroundWindow.restype = wintypes.BOOL
+                    user32.AllowSetForegroundWindow(wintypes.DWORD(0xFFFFFFFF))
                 except Exception:
                     pass
             connection.write(b"activate")

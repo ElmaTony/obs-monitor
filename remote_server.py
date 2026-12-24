@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from obs_controller import OBSResultUnknownError
 from pairing import PairingIdentity, PairingRevokedError
 from version import VERSION
 
@@ -419,6 +420,15 @@ class RemoteServer:
                             payload = done_future.result(timeout=0)
                         except CancelledError:
                             self.send_payload(409, {"ok": False, "message": "操作已取消，请稍后重试"})
+                        except OBSResultUnknownError as real_exc:
+                            self.send_payload(
+                                502,
+                                {
+                                    "ok": False,
+                                    "uncertain": True,
+                                    "message": str(real_exc) or "连接中断，操作结果未知；请查看 OBS 状态后再操作",
+                                },
+                            )
                         except Exception as real_exc:
                             self.send_payload(409, {"ok": False, "message": str(real_exc) or "操作失败"})
                         else:
@@ -464,6 +474,16 @@ class RemoteServer:
                             break
                         except CancelledError:
                             self.send_payload(409, {"ok": False, "message": "操作已取消，请稍后重试"})
+                            break
+                        except OBSResultUnknownError as exc:
+                            self.send_payload(
+                                502,
+                                {
+                                    "ok": False,
+                                    "uncertain": True,
+                                    "message": str(exc) or "连接中断，操作结果未知；请查看 OBS 状态后再操作",
+                                },
+                            )
                             break
                         except Exception as exc:
                             self.send_payload(409, {"ok": False, "message": str(exc) or "操作失败"})
