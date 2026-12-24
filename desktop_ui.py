@@ -307,6 +307,7 @@ class GlassBackdrop(QWidget):
         self._cache_key = None
         self._glass_cards = []
         self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def register_card(self, card_widget):
         if card_widget not in self._glass_cards:
@@ -425,6 +426,7 @@ class GlassCard(QFrame):
         self.radius = radius
         self.elevation = elevation
         self._backdrop = None
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1028,6 +1030,7 @@ class ToggleSwitch(QCheckBox):
         changed = self.isChecked() != bool(checked)
         super().setChecked(checked)
         if self.signalsBlocked() or not changed:
+            self.stop_animation()
             self._knob_pos = 1.0 if checked else 0.0
             self.update()
 
@@ -1137,6 +1140,71 @@ class ChoiceCheck(QCheckBox):
         painter.end()
 
 
+class ValidatedSpinBox(QSpinBox):
+    """Preserve invalid user text across focus loss so save validation never silently reverts it."""
+
+    def _normalized_valid_text(self):
+        raw = self.lineEdit().text().strip(_INVISIBLE_EDGE_CHARS)
+        if raw.isascii() and raw.isdigit():
+            value = int(raw)
+            if self.minimum() <= value <= self.maximum():
+                return str(value)
+        return None
+
+    def focusOutEvent(self, event):
+        normalized = self._normalized_valid_text()
+        if normalized is not None:
+            if self.lineEdit().text() != normalized:
+                self.lineEdit().setText(normalized)
+            super().focusOutEvent(event)
+        else:
+            QWidget.focusOutEvent(self, event)
+            self.lineEdit().deselect()
+            self.update()
+
+    def stepBy(self, steps):
+        normalized = self._normalized_valid_text()
+        if normalized is not None and self.lineEdit().text() != normalized:
+            self.lineEdit().setText(normalized)
+        super().stepBy(steps)
+
+
+class ValidatedDoubleSpinBox(QDoubleSpinBox):
+    """Preserve invalid threshold text across focus loss and normalize unitless GB inputs."""
+
+    def _normalized_valid_text(self):
+        raw = self.lineEdit().text().replace("\u3000", " ").strip(_INVISIBLE_EDGE_CHARS)
+        match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(?:\s*[Gg][Bb])?", raw)
+        if not match:
+            return None
+        number = match.group(1)
+        if "." in number and len(number.split(".", 1)[1]) > self.decimals():
+            return None
+        value = float(number)
+        if self.minimum() <= value <= self.maximum():
+            return f"{number} GB"
+        return None
+
+    def focusOutEvent(self, event):
+        normalized = self._normalized_valid_text()
+        if normalized is not None:
+            if self.lineEdit().text() != normalized:
+                self.lineEdit().setText(normalized)
+            super().focusOutEvent(event)
+        else:
+            QWidget.focusOutEvent(self, event)
+            self.lineEdit().deselect()
+            self.update()
+
+    def stepBy(self, steps):
+        normalized = self._normalized_valid_text()
+        if normalized is not None:
+            if self.lineEdit().text() != normalized:
+                self.lineEdit().setText(normalized)
+            self.interpretText()
+        super().stepBy(steps)
+
+
 class NumberField(QFrame):
     """Native numeric editing with larger, accessible decrement/increment controls."""
 
@@ -1164,6 +1232,7 @@ class NumberField(QFrame):
             button.setAutoRepeat(True)
             button.setAutoRepeatDelay(350)
             button.setAutoRepeatInterval(90)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.installEventFilter(self)
             button.clicked.connect(lambda checked=False, n=step: spin.stepBy(n))
             row.addWidget(button)
@@ -1875,7 +1944,7 @@ class MonitorApp(QMainWindow):
         return p["accent"]
 
     def apply_theme(self, theme, save=True):
-        if theme not in PALETTES:
+        if self.closed or theme not in PALETTES:
             return
         if getattr(self, "palette_values", None) is PALETTES[theme] and self.config.theme == theme:
             for name, button in self.theme_buttons.items():
@@ -1897,7 +1966,7 @@ class MonitorApp(QMainWindow):
         snapshots = []
         if previous is not PALETTES[theme] and previous and self.isVisible() and animations_enabled():
             for target in (self.centralWidget(), self.settings_window, self.activity_window, self.help_window):
-                if target and target.isVisible():
+                if target and target.isVisible() and not target.isMinimized():
                     snapshots.append((target, target.grab()))
         start_colors = self._title_colors or previous
         self._finish_theme_transition(settle=False)
@@ -2141,13 +2210,18 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
 
     def eventFilter(self, watched, event):
         etype = event.type()
-        if watched is self and etype == QEvent.Type.DevicePixelRatioChange:
-            if hasattr(self, "workspace"):
-                self.workspace.invalidate()
-            if hasattr(self, "brand_mark"):
-                self.brand_mark.update()
-            self._refresh_qr()
-        elif etype == QEvent.Type.MouseMove and not self.closed and isinstance(watched, QWidget):
+        if etype == QEvent.Type.DevicePixelRatioChange:
+            if watched is self:
+                if hasattr(self, "workspace"):
+                    self.workspace.invalidate()
+                if hasattr(self, "brand_mark"):
+                    self.brand_mark.update()
+                self._refresh_qr()
+            elif isinstance(watched, GlassDialog) and watched.parentWidget() is self:
+                watched.refresh_backdrop()
+                if isinstance(watched, ActivityDialog):
+                    watched._reflow()
+        elif etype in (QEvent.Type.MouseMove, QEvent.Type.HoverMove) and not self.closed and isinstance(watched, QWidget):
             try:
                 top = watched.window()
                 backdrop = None
@@ -3019,7 +3093,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         obs_form.setHorizontalSpacing(14)
         obs_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         host = QLineEdit(self.config.obs_host)
-        port = QSpinBox()
+        port = ValidatedSpinBox()
         port.setRange(1, 65535)
         port.setValue(self.config.obs_port)
         password = QLineEdit(self.config.obs_password)
@@ -3046,10 +3120,10 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         remote_form.setVerticalSpacing(8)
         remote_form.setHorizontalSpacing(14)
         remote_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        remote_port = QSpinBox()
+        remote_port = ValidatedSpinBox()
         remote_port.setRange(1, 65535)
         remote_port.setValue(self.config.remote_port)
-        threshold = QDoubleSpinBox()
+        threshold = ValidatedDoubleSpinBox()
         threshold.setRange(0.1, 102400)
         threshold.setDecimals(1)
         threshold.setSuffix(" GB")
@@ -3116,7 +3190,7 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 for spin in (port, remote_port):
                     if spin is remote_port and not remote_enabled.isChecked():
                         continue
-                    cleaned_port = spin.lineEdit().text().strip(_INVISIBLE_EDGE_CHARS + "\u3000")
+                    cleaned_port = spin.lineEdit().text().strip(_INVISIBLE_EDGE_CHARS)
                     if cleaned_port.isascii() and cleaned_port.isdigit():
                         spin.lineEdit().setText(cleaned_port)
                 if alert_enabled.isChecked():
@@ -3167,6 +3241,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
                 )
                 previous = self.apply_settings(candidate)
             except (ValueError, OSError) as exc:
+                if error_widget is None:
+                    message = str(exc)
+                    if remote_enabled.isChecked() and ("手机网页端口" in message or "无法监听端口" in message):
+                        error_widget = remote_port
+                    elif "凭据过长" in message:
+                        error_widget = password
                 QMessageBox.warning(dialog, "设置未保存", str(exc))
                 if error_widget is not None:
                     error_widget.setFocus()
@@ -3264,6 +3344,12 @@ QToolTip {{background:{p['surface']};color:{p['text']};border:1px solid {p['line
         layout.addWidget(ok_button)
         dialog.finished.connect(lambda *_: self._finish_theme_transition())
         dialog.adjustSize()
+        screen = QApplication.primaryScreen()
+        available = screen.availableGeometry() if screen else None
+        target_height = dialog.sizeHint().height()
+        if available is not None and available.height() > 0:
+            target_height = min(target_height, max(320, available.height() - 48))
+        dialog.setFixedSize(448, target_height)
         dialog.show()
 
     def closeEvent(self, event):
@@ -3306,6 +3392,8 @@ def main():
     window = MonitorApp()
 
     def activate():
+        if window.closed:
+            return
         if window.isMinimized():
             window.showNormal()
         window.show()

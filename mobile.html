@@ -664,6 +664,7 @@
     }
     .switch input:checked+span{background-color:var(--switch-on-bg);border-color:transparent}
     .switch input:checked+span::after{transform:translateX(20px);background-color:var(--switch-knob-on-bg);box-shadow:var(--switch-knob-on-shadow)}
+    .switch input:disabled{cursor:default}
     .switch input:disabled+span{opacity:.42}
     .switch input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 
@@ -1012,8 +1013,8 @@
   function notice(message = '', isLocalValidation = false) {
     localValidationNotice = Boolean(message) && isLocalValidation;
     const textNode = $('noticeText');
-    if (textNode && textNode.nodeType === 1) textNode.textContent = message;
-    else $('notice').textContent = message;
+    const target = textNode && textNode.nodeType === 1 ? textNode : $('notice');
+    if (target.textContent !== message) target.textContent = message;
     $('notice').classList.toggle('show', Boolean(message));
   }
   function expired() {
@@ -1036,7 +1037,7 @@
     $('commandState').textContent = $('pairing').hidden === false ? '尚未配对' :
       pairingBusy ? '正在更新设备配对…' : pendingControl ? pendingText :
       reconcilingControl ? '正在确认操作结果…' : current?.busy ? '电脑正在处理操作…' : expired() ? '等待最新状态' : '与电脑状态同步';
-    $('forget').disabled = !current || pendingControl || reconcilingControl || soundBusy || pairingBusy;
+    $('forget').disabled = !current || hostExpired() || pendingControl || reconcilingControl || soundBusy || pairingBusy;
   }
   function formatActionError(error, fallback) {
     if (error.name === 'AbortError') return '操作结果尚未确认，正在更新当前状态。';
@@ -1173,6 +1174,8 @@
     $('fill').dataset.glow = 'false';
     $('sound').checked = false;
     $('retry').hidden = true;
+    latestControlBudget = 10000;
+    if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'false');
     $('pairingStatus').textContent = '尚未配对';
     $('connection').lastElementChild.textContent = '尚未配对';
     $('state').textContent = '等待配对';
@@ -1186,7 +1189,7 @@
     statusFlight = null;
   }
   async function poll(replace = false) {
-    if (stopped || document.hidden) return;
+    if (stopped || document.hidden || pairingBusy) return;
     if (replace) cancelStatus();
     if (statusFlight) return statusFlight.promise;
     clearTimeout(pollTimer);
@@ -1202,7 +1205,7 @@
         if (generation !== statusGeneration || error.obsolete) return;
         pollFailures++;
         if (error.status === 401) requirePairing(error.message);
-        else if (pendingControl) updateView();
+        else if (pendingControl || pairingBusy) updateView();
         else offline(error.name === 'AbortError' ? '连接超时，正在重试…' : (error.status || error.localError) ? error.message : '暂时无法连接电脑，恢复网络后会自动重连。');
       } finally {
         if (generation === statusGeneration) {
@@ -1297,7 +1300,7 @@
       cancelStatus();
       resetStuckButtons();
       if (glareActive) scheduleGlare(false);
-    } else if (!stopped) {
+    } else if (!stopped && !pairingBusy) {
       pollFailures = 0;
       void poll(true);
     } else {
@@ -1307,7 +1310,7 @@
   window.addEventListener('pageshow', resumePage);
   window.addEventListener('online', resumePage);
   window.addEventListener('offline', () => {
-    if (!stopped && !document.hidden && !pendingControl && $('pairing').hidden) void poll(true);
+    if (!stopped && !document.hidden && !pendingControl && !pairingBusy && $('pairing').hidden) void poll(true);
   });
   window.addEventListener('hashchange', () => {
     const hashParams = new URLSearchParams(location.hash.slice(1));
@@ -1317,15 +1320,23 @@
       replaceUrl(location.pathname);
       return;
     }
-    if (candidate === token && !stopped) return;
+    if (candidate === token && !stopped && current) return;
     notice('');
     if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'false');
-    if (!document.hidden) {
-      $('pairConnect').disabled = true;
-      setButtonLabel($('pairConnect'), '正在连接…');
-    }
     pairingGeneration++;
     resetInFlight();
+    $('forget').textContent = '忘记此设备';
+    enableButtons();
+    if (!document.hidden) {
+      if (!$('pairing').hidden) {
+        $('pairConnect').disabled = true;
+        setButtonLabel($('pairConnect'), '正在连接…');
+      }
+      if (!$('retry').hidden) {
+        $('retry').disabled = true;
+        $('retry').textContent = '正在重新连接…';
+      }
+    }
     token = candidate;
     rememberToken(token);
     stopped = false;
@@ -1341,6 +1352,7 @@
     stopped = false; pollFailures = 0; void poll(true);
   });
   function connectByLink() {
+    if ($('pairConnect').disabled || document.hidden) return;
     try {
       const raw = $('pairLink').value.replace(/[\u00A0\u200B-\u200F\u2060\u3000\uFEFF]/g, '').trim();
       let link;
@@ -1372,6 +1384,10 @@
       replaceUrl(location.pathname + '#token=' + encodeURIComponent(token));
       stopped = false; pollFailures = 0; void poll(true);
     } catch (error) {
+      if (!current && !$('pairing').hidden) {
+        cancelStatus();
+        stopped = true;
+      }
       $('pairConnect').disabled = false;
       setButtonLabel($('pairConnect'), '连接电脑');
       if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'true');
@@ -1384,9 +1400,9 @@
     if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'false');
     if (localValidationNotice) notice('');
   });
-  $('pairLink').addEventListener('keydown', event => {if (event.key === 'Enter' && !event.isComposing && !$('pairConnect').disabled) connectByLink();});
+  $('pairLink').addEventListener('keydown', event => {if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && !$('pairConnect').disabled) connectByLink();});
   $('forget').addEventListener('click', async () => {
-    if (pendingControl || reconcilingControl || soundBusy || pairingBusy || !current) return;
+    if (pendingControl || reconcilingControl || soundBusy || pairingBusy || hostExpired() || !current) return;
     const controller = new AbortController(), flight = {controller};
     pairingFlight = flight;
     pairingBusy = true;

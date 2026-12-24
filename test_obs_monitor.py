@@ -3078,6 +3078,132 @@ class DesktopTests(unittest.TestCase):
         save_mock.assert_not_called()
         self.assertEqual(events, [])
 
+    def test_settings_numeric_inputs_preserve_invalid_text_across_focus_loss_and_focus_errors(self):
+        from PySide6.QtWidgets import QDoubleSpinBox, QLineEdit, QMessageBox, QPushButton, QSpinBox
+        from desktop_ui import NumberField
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        host_edit = [e for e in dlg.findChildren(QLineEdit) if e.objectName() != "qt_spinbox_lineedit"][0]
+        obs_port_spin, remote_port_spin = dlg.findChildren(QSpinBox)[:2]
+        threshold_spin = dlg.findChild(QDoubleSpinBox)
+        threshold_field = next(f for f in dlg.findChildren(NumberField) if f.spin is threshold_spin)
+        password_edit = next(e for e in dlg.findChildren(QLineEdit) if e.echoMode() == QLineEdit.EchoMode.Password)
+        save_btn = next(b for b in dlg.findChildren(QPushButton) if b.text() == "保存并应用")
+
+        for target, bad_text in (
+            (obs_port_spin, ""),
+            (obs_port_spin, "0"),
+            (obs_port_spin, "99999"),
+            (threshold_spin, "3.65 GB"),
+        ):
+            with self.subTest(target=target.accessibleName(), bad_text=bad_text):
+                obs_port_spin.setValue(4455)
+                remote_port_spin.setValue(8765)
+                threshold_spin.setValue(2.0)
+                target.setFocus()
+                self.qt.processEvents()
+                target.lineEdit().setText(bad_text)
+                save_btn.setFocus()
+                self.qt.processEvents()
+                self.assertEqual(target.lineEdit().text(), bad_text)
+                with patch.object(self.app, "apply_settings") as apply_mock, \
+                     patch.object(QMessageBox, "warning") as warn:
+                    save_btn.click()
+                warn.assert_called_once()
+                apply_mock.assert_not_called()
+
+        threshold_spin.setFocus()
+        self.qt.processEvents()
+        threshold_spin.lineEdit().setText(" 3.5 ")
+        save_btn.setFocus()
+        self.qt.processEvents()
+        self.assertEqual(threshold_spin.lineEdit().text(), "3.5 GB")
+        threshold_field.plus.click()
+        self.qt.processEvents()
+        self.assertAlmostEqual(threshold_spin.value(), 4.5, places=1)
+
+        obs_port_spin.setValue(4455)
+        remote_port_spin.setValue(8765)
+        host_edit.setText("\u3000127.0.0.1\u3000")
+        with patch.object(self.app, "apply_settings", side_effect=OSError("手机网页端口 8765 已被其他程序占用")) as _, \
+             patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_called_once()
+        self.assertTrue(remote_port_spin.hasFocus())
+
+        with patch.object(self.app, "apply_settings", side_effect=ValueError("连接凭据过长，无法保存到 Windows 凭据管理器")), \
+             patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_called_once()
+        self.assertTrue(password_edit.hasFocus())
+
+        saved = []
+        with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+             patch.object(QMessageBox, "warning") as warn:
+            save_btn.click()
+        warn.assert_not_called()
+        self.assertEqual(saved[0].obs_host, "127.0.0.1")
+        self.assertAlmostEqual(saved[0].threshold_gb, 4.5, places=1)
+        dlg.reject()
+
+    def test_toggle_switch_blocked_rollback_stops_running_animation(self):
+        from PySide6.QtTest import QTest
+        from desktop_ui import ToggleSwitch
+        switch = ToggleSwitch()
+        switch.show()
+        self.qt.processEvents()
+        switch.setChecked(True)
+        self.assertIsNotNone(switch._animation)
+        switch.blockSignals(True)
+        switch.setChecked(False)
+        switch.blockSignals(False)
+        self.assertIsNone(switch._animation)
+        QTest.qWait(260)
+        self.assertFalse(switch.isChecked())
+        self.assertEqual(switch._knob_pos, 0.0)
+        switch.close()
+
+    def test_glass_card_hover_move_updates_glare_and_help_dialog_has_fixed_size(self):
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QHoverEvent
+        from desktop_ui import GlassCard
+        self.app.show()
+        self.qt.processEvents()
+        self.app.workspace.set_pointer_pos(None)
+        glass_card = self.app.findChild(GlassCard)
+        self.assertIsNotNone(glass_card)
+        hover = QHoverEvent(QEvent.Type.HoverMove, QPointF(36, 28), QPointF(36, 28), QPointF(20, 20))
+        self.qt.sendEvent(glass_card, hover)
+        self.assertIsNotNone(self.app.workspace.pointer_pos())
+
+        self.app.show_help()
+        help_dlg = self.app.help_window
+        self.qt.processEvents()
+        self.assertEqual(help_dlg.minimumWidth(), 448)
+        self.assertEqual(help_dlg.maximumWidth(), 448)
+        self.assertEqual(help_dlg.minimumHeight(), help_dlg.maximumHeight())
+        help_dlg.accept()
+
+    def test_execute_preflight_value_error_reports_once_each_time(self):
+        events = []
+        controller = core.OBSController(settings.AppConfig(), on_event=lambda k, p: events.append((k, p)))
+        fake_client = MagicMock()
+        fake_client.get_record_status.side_effect = ValueError("OBS 未返回有效的 outputBytes，无法确认实时录制数据")
+        controller._client = fake_client
+        for _ in range(2):
+            events.clear()
+            future = Future()
+            with self.assertRaises(ValueError):
+                controller._execute("start", future, time.monotonic())
+            with self.assertRaises(core.OBSRequestError):
+                future.result()
+            self.assertEqual(
+                events,
+                [("error", "OBS 未返回有效的 outputBytes，无法确认实时录制数据")],
+            )
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):

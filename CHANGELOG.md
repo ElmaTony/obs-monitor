@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2.4.4
+
+- 修复桌面设置弹窗数值输入失焦静默还原缺陷：新增 `ValidatedSpinBox` 与 `ValidatedDoubleSpinBox`，在鼠标离开或点击保存导致失焦时原样保留空值、越界值及超小数位输入，杜绝 Qt 自动 `interpretText()` 默默回退旧值放行错误保存；无单位阈值（如 `3.5`）失焦自动规范为 `3.5 GB` 并在步进前同步解释输入；`settings.py` 的 `_INVISIBLE_EDGE_CHARS` 补齐全角空格 `\u3000` 使 OBS 地址清理规则全链路统一；端口占用/监听失败与凭据过长报错自动聚焦对应输入框；步进按钮补充手型光标。
+- 修复桌面开关动画与玻璃交互缺陷：`ToggleSwitch.setChecked()` 在信号屏蔽回滚分支中先停止在途动画，防止滑块 210ms 动画反向覆盖回滚后的真实状态；`GlassBackdrop` 与 `GlassCard` 启用 `WA_Hover` 并在全局 `eventFilter()` 同步监听 `HoverMove`，解决悬停卡片/按钮时掠光高光停滞不跟随的问题；子弹窗跨屏 DPI 变化同步刷新玻璃折射并重排活动日志；「使用说明」弹窗按屏幕可用高度固定尺寸防止垂直拉歪；`apply_theme()` 增加关闭态与最小化窗口抓图守卫，`main()` 的单实例 `activate()` 增加关闭态守卫。
+- 修复后端预检 `ValueError` 静默吞错缺陷：`OBSController._execute()` 遇到畸形状态/帧率 `ValueError` 时在发回 `OBSRequestError` 前同步更新 `_last_error` 并上报一次错误事件，避免因 `_run()` 去重与桌面跳过 `OBSRequestError` 导致连续失败无日志且不产生重复记录。
+- 修复手机遥控端多处竞态与交互缺陷：电脑失联超 3 秒（`hostExpired()`）时同步禁用并拦截「忘记此设备」点击；解除配对进行中（`pairingBusy`）阻止 `poll()`、`resumePage()` 与 `offline` 发起并发轮询；`requirePairing()` 彻底重置 `latestControlBudget` 与 `#pairLink` 的 `aria-invalid`；`hashchange` 在同 token 断线态仍支持重连、切换时立即清理 pending UI 与 `'正在解除…'` 文案并在断线态置灰 `#retry`；`connectByLink()` 增加禁用/后台守卫并在无当前会话时校验失败立即中止旧失效链接的退避轮询；`#pairLink` 兼容 `event.keyCode === 229` IME 组词回车拦截；`notice()` 改为差量写入避免读屏重复播报；补充 `.switch input:disabled` 默认光标。
+- 新增 4 项 Python 回归测试与 4 项手机脚本测试（总计 299 项 Python 测试与 82 项手机脚本测试）。
+
 ## 2.4.3
 
 - 彻底根治浅色背景品牌图标上半部分发白、发虚：移除桌面 `BrandMark`、`app_icon()` 与手机 `.logo` 上的半截白色渐变罩与发虚白光环，改用饱满暖珊瑚渐变（`#e55e36 → #c84420`）搭配主题自适应清晰 1px 轮廓描边及居中纯白圆点；`app_icon()` 补齐 `256px` 尺寸。

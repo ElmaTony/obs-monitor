@@ -505,6 +505,87 @@ async function stuckPairConnectButtonResetsWhenBackgrounded() {
   assert.equal(h.ids.pairConnect.disabled, false, 'Background hashchange must not disable pairConnect');
 }
 
+async function forgettingDeviceBlocksResumeAndOfflinePolling() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  await h.initial();
+  const forget = h.ids.forget.listeners.click();
+  const unpairReq = h.pending('/api/unpair');
+  const before = h.requests.length;
+  h.document.hidden = false;
+  h.documentEvents.visibilitychange();
+  h.events.pageshow();
+  h.events.online();
+  h.events.offline();
+  await flush();
+  assert.equal(h.requests.length, before, 'No status poll may start while unpairing is in flight');
+  await h.respond(unpairReq, {ok: true});
+  await forget;
+  assert.equal(h.ids.pairing.hidden, false);
+}
+
+async function hashchangeClearsPendingUiAndDisablesRetryWhenOffline() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  await h.initial();
+  const forget = h.ids.forget.listeners.click();
+  const unpairReq = h.pending('/api/unpair');
+  assert.equal(h.ids.forget.textContent, '正在解除…');
+  const nextToken = 'J'.repeat(43);
+  h.location.hash = '#token=' + nextToken;
+  h.events.hashchange();
+  assert.equal(h.ids.forget.textContent, '忘记此设备');
+  assert.equal(h.ids.pairConnect.disabled, false);
+  await h.respond(h.pending('/api/status'), state(10));
+  unpairReq.done = true;
+  unpairReq.reject(Object.assign(Error('aborted'), {name: 'AbortError'}));
+  await forget;
+  assert.equal(h.ids.pairing.hidden, true);
+  assert.equal(h.button('pause').disabled, false);
+
+  for (let i = 0; i < 4; i++) {
+    await h.advance(i < 2 ? 800 : 800 * 2 ** (i - 1));
+    const req = h.pending('/api/status');
+    req.done = true;
+    req.reject(Error('offline'));
+    await flush();
+  }
+  assert.equal(h.ids.retry.hidden, false);
+  assert.equal(h.ids.retry.disabled, false);
+  h.location.hash = '#token=' + nextToken;
+  h.events.hashchange();
+  assert.equal(h.ids.retry.disabled, true);
+  assert.equal(h.ids.retry.textContent, '正在重新连接…');
+  await h.respond(h.pending('/api/status'), state(12));
+  assert.equal(h.ids.retry.hidden, true);
+  assert.equal(h.ids.retry.disabled, false);
+}
+
+async function invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignored() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  h.ids.pairLink.value = 'http://pc:8765/#token=' + savedToken;
+  h.ids.pairConnect.listeners.click();
+  const firstAttempt = h.pending('/api/status');
+  firstAttempt.done = true;
+  firstAttempt.reject(Error('offline'));
+  await flush();
+  assert.equal(h.ids.pairing.hidden, false);
+  const requestsBeforeInvalid = h.requests.length;
+  h.ids.pairLink.value = 'invalid-link';
+  h.ids.pairLink.listeners.keydown({key: 'Enter', isComposing: false, keyCode: 229});
+  assert.equal(h.requests.length, requestsBeforeInvalid);
+  assert.notEqual(h.ids.pairLink.attributes['aria-invalid'], 'true');
+  h.ids.pairConnect.listeners.click();
+  assert.ok(h.ids.notice.textContent.includes('复制链接'));
+  assert.equal(h.ids.pairLink.attributes['aria-invalid'], 'true');
+  await h.advance(5000);
+  assert.equal(h.requests.length, requestsBeforeInvalid, 'Old failed pairing backoff must stop after invalid submission');
+  assert.ok(h.ids.notice.textContent.includes('复制链接'), 'Validation notice must not be overwritten by stale poll');
+
+  vm.runInContext('requirePairing("请重新配对")', h.context);
+  assert.equal(h.ids.pairLink.attributes['aria-invalid'], 'false');
+  assert.equal(vm.runInContext('latestControlBudget', h.context), 10000);
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -529,7 +610,10 @@ async function stuckPairConnectButtonResetsWhenBackgrounded() {
     hashchangeDisablesConnectButtonAndValidationMarksAriaInvalid,
     themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned,
     stuckRetryButtonResetsWhenBackgrounded,
-    stuckPairConnectButtonResetsWhenBackgrounded];
+    stuckPairConnectButtonResetsWhenBackgrounded,
+    forgettingDeviceBlocksResumeAndOfflinePolling,
+    hashchangeClearsPendingUiAndDisablesRetryWhenOffline,
+    invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignored];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

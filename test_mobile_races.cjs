@@ -549,6 +549,30 @@ async function mobileHtmlStaticContractsEliminateBlurAndPreserveSafety() {
   assert.ok(!/<(?:script|link|img)[^>]+(?:src|href)="https?:/i.test(html), 'No external CDN assets allowed');
 }
 
+async function hostExpiryDisablesForgetAndNoticeAvoidsRedundantWrites() {
+  const h = harness();
+  await h.initial();
+  assert.equal(h.ids.forget.disabled, false);
+  let noticeWrites = 0;
+  let noticeValue = h.ids.notice.textContent;
+  Object.defineProperty(h.ids.notice, 'textContent', {
+    get: () => noticeValue,
+    set: value => {noticeWrites++; noticeValue = value;},
+  });
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(2, false, {connected: false, stale: true, active: false, data_age_ms: null, message: 'OBS 未连接', allowed: {start: false, pause: false, resume: false, stop: false}}));
+  assert.equal(noticeWrites, 1);
+  assert.equal(h.ids.forget.disabled, false, 'Forget stays enabled while desktop host responds');
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(3, false, {connected: false, stale: true, active: false, data_age_ms: null, message: 'OBS 未连接', allowed: {start: false, pause: false, resume: false, stop: false}}));
+  assert.equal(noticeWrites, 1, 'Identical notice text must not be rewritten repeatedly');
+  h.setWallClock(106000);
+  await h.advance(500);
+  assert.equal(h.ids.forget.disabled, true, 'Host expiry > 3s must disable forget button');
+  await h.ids.forget.listeners.click();
+  assert.equal(h.requests.filter(r => r.url === '/api/unpair').length, 0);
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -571,7 +595,8 @@ if (require.main === module) (async()=>{
     pendingActionHighlightsClickedButtonAndSoundRollsBackWhenHostExpired,
     uncertainHttpStatusLocksControlsUntilStatusReconciles,
     ambientStateClassAndProgressGlowTrackRecordingState,
-    mobileHtmlStaticContractsEliminateBlurAndPreserveSafety]) {
+    mobileHtmlStaticContractsEliminateBlurAndPreserveSafety,
+    hostExpiryDisablesForgetAndNoticeAvoidsRedundantWrites]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

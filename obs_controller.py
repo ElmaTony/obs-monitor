@@ -686,7 +686,10 @@ class OBSController:
             if request_sent:
                 future.set_exception(ConnectionError("连接中断，操作结果未知；请查看 OBS 状态后再操作"))
             elif isinstance(exc, ValueError) and not isinstance(exc, (json.JSONDecodeError, UnicodeError)):
+                with self._lock:
+                    self._last_error = f"无法连接 OBS：{exc}"
                 future.set_exception(OBSRequestError(str(exc)))
+                self.on_event("error", str(exc))
             else:
                 future.set_exception(ConnectionError("OBS 连接中断，操作未执行"))
             raise exc

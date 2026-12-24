@@ -16,7 +16,7 @@ CONFIG_PATH = APP_DIR / "config.json"
 ACTIONS = {"start": "开始录制", "stop": "结束录制", "pause": "暂停录制", "resume": "继续录制"}
 LOCAL_OBS_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 _THIS_NETWORK = ipaddress.IPv4Network("0.0.0.0/8")
-_INVISIBLE_EDGE_CHARS = " \t\r\n\v\f\u00a0\u200b\u200c\u200d\u200e\u200f\u2060\ufeff"
+_INVISIBLE_EDGE_CHARS = " \t\r\n\v\f\u00a0\u200b\u200c\u200d\u200e\u200f\u2060\u3000\ufeff"
 _save_lock = threading.Lock()
 
 
