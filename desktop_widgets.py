@@ -747,7 +747,7 @@ class ChoiceCheck(QCheckBox):
 
 
 class ValidatedSpinBox(QSpinBox):
-    """Preserve invalid user text across focus loss so save validation never silently reverts it."""
+    """Preserve invalid user text across focus loss and Enter so save validation never silently reverts it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -762,6 +762,10 @@ class ValidatedSpinBox(QSpinBox):
                 return str(value)
         return None
 
+    def _parsed_valid_value(self):
+        normalized = self._normalized_valid_text()
+        return int(normalized) if normalized is not None else None
+
     def focusOutEvent(self, event):
         normalized = self._normalized_valid_text()
         if normalized is not None:
@@ -773,6 +777,17 @@ class ValidatedSpinBox(QSpinBox):
             self.lineEdit().deselect()
             self.update()
 
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            normalized = self._normalized_valid_text()
+            if normalized is not None:
+                if self.lineEdit().text() != normalized:
+                    self.lineEdit().setText(normalized)
+                self.interpretText()
+            event.ignore()
+            return
+        super().keyPressEvent(event)
+
     def stepBy(self, steps):
         normalized = self._normalized_valid_text()
         if normalized is not None:
@@ -783,7 +798,7 @@ class ValidatedSpinBox(QSpinBox):
 
 
 class ValidatedDoubleSpinBox(QDoubleSpinBox):
-    """Preserve invalid threshold text across focus loss and normalize unitless GB inputs."""
+    """Preserve invalid threshold text across focus loss and Enter, normalizing unitless GB inputs."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -803,6 +818,12 @@ class ValidatedDoubleSpinBox(QDoubleSpinBox):
             return f"{number} GB"
         return None
 
+    def _parsed_valid_value(self):
+        normalized = self._normalized_valid_text()
+        if normalized is None:
+            return None
+        return float(normalized[:-3])
+
     def focusOutEvent(self, event):
         normalized = self._normalized_valid_text()
         if normalized is not None:
@@ -813,6 +834,17 @@ class ValidatedDoubleSpinBox(QDoubleSpinBox):
             QWidget.focusOutEvent(self, event)
             self.lineEdit().deselect()
             self.update()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            normalized = self._normalized_valid_text()
+            if normalized is not None:
+                if self.lineEdit().text() != normalized:
+                    self.lineEdit().setText(normalized)
+                self.interpretText()
+            event.ignore()
+            return
+        super().keyPressEvent(event)
 
     def stepBy(self, steps):
         normalized = self._normalized_valid_text()
@@ -855,6 +887,7 @@ class NumberField(QFrame):
             button.clicked.connect(lambda checked=False, n=step: spin.stepBy(n))
             row.addWidget(button)
         spin.valueChanged.connect(self._update_buttons)
+        spin.lineEdit().textChanged.connect(self._update_buttons)
         self._update_buttons()
 
     def _sync_focus(self):
@@ -868,8 +901,10 @@ class NumberField(QFrame):
             pass
 
     def _update_buttons(self):
-        can_dec = self.spin.value() > self.spin.minimum()
-        can_inc = self.spin.value() < self.spin.maximum()
+        parsed = self.spin._parsed_valid_value() if hasattr(self.spin, "_parsed_valid_value") else None
+        current = self.spin.value() if parsed is None else parsed
+        can_dec = current > self.spin.minimum()
+        can_inc = current < self.spin.maximum()
         if (not can_dec and self.minus.hasFocus()) or (not can_inc and self.plus.hasFocus()):
             self.spin.setFocus()
         self.minus.setEnabled(can_dec)

@@ -2840,6 +2840,7 @@ class DesktopTests(unittest.TestCase):
     def test_dialogs_inherit_ambient_state_and_noise_tile_caches_pixmap(self):
         from PySide6.QtGui import QPixmap
         from desktop_ui import SegmentedThemeBar, _noise_tile
+        self.app._ambient_timer.stop()
         self.app.show()
         self.app.controller._observe({"outputActive": True, "outputBytes": 100})
         self.app._ambient_phase = 1.25
@@ -3372,6 +3373,160 @@ class DesktopTests(unittest.TestCase):
         fake_screen.availableGeometry.return_value = QRect(0, 0, 1280, 720)
         with patch.object(self.app, "screen", return_value=fake_screen):
             self.assertEqual(self.app._current_screen_geometry(), QRect(0, 0, 1280, 720))
+
+    def test_settings_spinboxes_enter_validates_invalid_and_normalizes_valid_without_mutating_errors(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDoubleSpinBox, QMessageBox, QPushButton, QSpinBox
+        self.app.show()
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        obs_port = dlg.findChildren(QSpinBox)[0]
+        threshold = dlg.findChild(QDoubleSpinBox)
+        save_btn = next(b for b in dlg.findChildren(QPushButton) if b.text() == "保存并应用")
+
+        for target, bad_text, key in (
+            (obs_port, "99999", Qt.Key.Key_Return),
+            (obs_port, "0", Qt.Key.Key_Enter),
+            (obs_port, "", Qt.Key.Key_Return),
+            (threshold, "3.65", Qt.Key.Key_Return),
+            (threshold, "2.55", None),
+        ):
+            with self.subTest(target=target.accessibleName(), bad_text=bad_text, key=key):
+                obs_port.setValue(4455)
+                threshold.setValue(2.0)
+                target.setFocus()
+                self.qt.processEvents()
+                target.lineEdit().setText(bad_text)
+                saved = []
+                with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+                     patch.object(QMessageBox, "warning") as warn:
+                    if key is None:
+                        save_btn.click()
+                    else:
+                        QTest.keyClick(target, key)
+                    self.qt.processEvents()
+                warn.assert_called_once()
+                self.assertEqual(saved, [])
+                self.assertEqual(target.lineEdit().text(), bad_text)
+                self.assertIs(self.app.settings_window, dlg)
+
+        # Compact unit and invisible-padded valid inputs save properly via Enter / Return.
+        obs_port.setFocus()
+        obs_port.lineEdit().setText("\u200b4466\u3000")
+        threshold.setFocus()
+        threshold.lineEdit().setText("3.6GB")
+        saved = []
+        with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+             patch.object(QMessageBox, "warning") as warn:
+            QTest.keyClick(threshold, Qt.Key.Key_Return)
+            self.qt.processEvents()
+        warn.assert_not_called()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].obs_port, 4466)
+        self.assertAlmostEqual(saved[0].threshold_gb, 3.6, places=1)
+
+    def test_number_field_updates_steppers_on_unitless_or_compact_text_input(self):
+        from PySide6.QtWidgets import QDoubleSpinBox
+        from desktop_ui import NumberField
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        threshold = dlg.findChild(QDoubleSpinBox)
+        tf = next(f for f in dlg.findChildren(NumberField) if f.spin is threshold)
+        threshold.setValue(0.1)
+        self.qt.processEvents()
+        self.assertFalse(tf.minus.isEnabled())
+        threshold.lineEdit().setText("3.6GB")
+        self.qt.processEvents()
+        self.assertTrue(tf.minus.isEnabled())
+        tf.minus.click()
+        self.qt.processEvents()
+        self.assertAlmostEqual(threshold.value(), 2.6, places=1)
+        threshold.lineEdit().setText("0.1GB")
+        self.qt.processEvents()
+        self.assertFalse(tf.minus.isEnabled())
+        dlg.reject()
+
+    def test_apply_theme_preserves_remote_pending_action_icon_and_minimized_muted_badge(self):
+        from PySide6.QtCore import QEvent, QPointF, QSize, Qt
+        from PySide6.QtGui import QIcon, QMouseEvent
+        from desktop_ui import PALETTES, icon
+        self.app.controller._observe({"outputActive": True, "outputPaused": False, "outputBytes": 100})
+        with self.app.controller._lock:
+            self.app.controller._state["busy"] = True
+            self.app.controller._state["pending_action"] = "pause"
+        self.app._tick()
+        with patch.object(self.app.controller, "set_theme"):
+            self.app.apply_theme("dark")
+        dark_p = PALETTES["dark"]
+        actual = self.app.action_buttons["pause"].icon().pixmap(QSize(15, 15), QIcon.Mode.Disabled, QIcon.State.Off).toImage()
+        expected = icon("pause", dark_p["amber"], 15).pixmap(QSize(15, 15), QIcon.Mode.Disabled, QIcon.State.Off).toImage()
+        self.assertEqual(actual.constBits().tobytes(), expected.constBits().tobytes())
+
+        # Sound muted label updates correctly via isHidden even while main window is hidden.
+        self.app.hide()
+        self.app.config.sound_enabled = False
+        self.app._tick()
+        self.assertFalse(self.app.sound_muted_label.isHidden())
+        self.app.config.sound_enabled = True
+        self.app._tick()
+        self.assertTrue(self.app.sound_muted_label.isHidden())
+
+        # Event filter maps pointer coordinates cleanly even when watched is top-level QMainWindow.
+        self.app.show()
+        self.qt.processEvents()
+        move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(40, 30),
+            QPointF(40, 30),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        self.qt.sendEvent(self.app, move)
+        self.assertIsNotNone(self.app.workspace.pointer_pos())
+
+    def test_reopening_remote_resets_probed_and_closed_window_skips_pairing_reset(self):
+        from PySide6.QtWidgets import QMessageBox
+        self.app._known_addresses = []
+        self.app._address_probed = True
+        self.app.config.remote_enabled = False
+        candidate = settings.AppConfig(remote_enabled=True, remote_port=8765)
+        fake_remote = MagicMock()
+        fake_remote.port = 8765
+        with patch.object(self.app, "_create_remote", return_value=fake_remote), \
+             patch.object(settings.AppConfig, "save"), \
+             patch.object(self.app, "_request_address_refresh"):
+            self.app.apply_settings(candidate)
+        self.assertFalse(self.app._address_probed)
+        self.assertEqual(self.app.mobile_status.text(), "等待网络")
+
+        def close_and_confirm(*args, **kwargs):
+            self.app.close()
+            return QMessageBox.StandardButton.Yes
+
+        with patch.object(QMessageBox, "question", side_effect=close_and_confirm):
+            self.app.reset_phone_pairing()
+        fake_remote.reset_pairing.assert_not_called()
+
+    def test_preflight_disconnect_marks_disconnected_before_resolving_future(self):
+        controller = core.OBSController(settings.AppConfig())
+        controller._observe({"outputActive": True, "outputPaused": False, "outputBytes": 100, "outputDuration": 500})
+        fake_client = MagicMock()
+        fake_client.get_record_status.side_effect = ConnectionError("dropped")
+        controller._client = fake_client
+        observed_connected = []
+        future = Future()
+        future.add_done_callback(lambda _: observed_connected.append(controller.snapshot()["connected"]))
+        with self.assertRaises(ConnectionError):
+            controller._execute("pause", future, time.monotonic())
+        with self.assertRaisesRegex(ConnectionError, "操作未执行"):
+            future.result()
+        self.assertEqual(observed_connected, [False])
 
 
 class AudioTests(unittest.TestCase):

@@ -600,6 +600,39 @@ async function hiddenHashchangeCancelsInFlightOldTokenPoll() {
   assert.equal(vm.runInContext('token', h.context), freshToken);
 }
 
+async function hashchangeDuringInFlightSoundRestoresSoundSwitchState() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  await h.initial();
+  h.ids.sound.checked = false;
+  const change = h.ids.sound.listeners.change();
+  const soundReq = h.pending('/api/sound');
+  assert.equal(h.ids.sound.disabled, true);
+  h.document.hidden = true;
+  h.location.hash = '#token=' + 'K'.repeat(43);
+  h.events.hashchange();
+  await flush();
+  assert.equal(h.ids.sound.disabled, false, 'Sound switch must unlock after hashchange cancels stale request');
+  assert.equal(h.ids.sound.checked, true, 'Sound switch must roll back unconfirmed toggle');
+  soundReq.done = true;
+  soundReq.reject(Object.assign(Error('aborted'), {name: 'AbortError'}));
+  await change;
+  assert.equal(h.ids.sound.disabled, false);
+  assert.equal(h.ids.sound.checked, true);
+}
+
+async function pagehideResetsPendingConnectAndRetryButtons() {
+  const h = harness(false, {hash: ''});
+  await h.respond(h.pending('/api/status'), {message: '尚未配对'}, 401);
+  h.ids.pairLink.value = 'http://pc:8765/#token=' + savedToken;
+  h.ids.pairConnect.listeners.click();
+  assert.equal(h.ids.pairConnect.disabled, true);
+  assert.equal(h.ids.pairConnect.textContent, '正在连接…');
+  h.events.pagehide();
+  await flush();
+  assert.equal(h.ids.pairConnect.disabled, false);
+  assert.equal(h.ids.pairConnect.textContent, '连接电脑');
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -628,7 +661,9 @@ async function hiddenHashchangeCancelsInFlightOldTokenPoll() {
     forgettingDeviceBlocksResumeAndOfflinePolling,
     hashchangeClearsPendingUiAndDisablesRetryWhenOffline,
     invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignored,
-    hiddenHashchangeCancelsInFlightOldTokenPoll];
+    hiddenHashchangeCancelsInFlightOldTokenPoll,
+    hashchangeDuringInFlightSoundRestoresSoundSwitchState,
+    pagehideResetsPendingConnectAndRetryButtons];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

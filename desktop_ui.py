@@ -566,8 +566,11 @@ class MonitorApp(QMainWindow):
         self.theme_bar.set_active_theme(theme, animate=bool(previous and previous is not PALETTES[theme]))
         self.settings_button.setIcon(icon("settings", p["muted"] if dark else p["text_secondary"], 15))
         self._update_copy_icon()
+        snap = self.controller.snapshot()
+        remote_pending = snap.get("pending_action") if snap["busy"] else ""
+        active_pending = self._pending_action or remote_pending or None
         for action, b in self.action_buttons.items():
-            b.setIcon(icon(action, self._action_icon_color(action, b.isEnabled(), p), 15))
+            b.setIcon(icon(action, self._action_icon_color(action, b.isEnabled(), p, pending_action=active_pending), 15))
         preview_color = p["muted"] if dark else "#5a5047"
         for b in self.preview_buttons.values():
             b.setIcon(icon("resume", preview_color, 12))
@@ -679,7 +682,13 @@ class MonitorApp(QMainWindow):
                 elif isinstance(top, GlassDialog) and top.parentWidget() is self and top.isVisible():
                     backdrop = top.backdrop
                 if backdrop is not None and backdrop.isVisible():
-                    pos = watched.mapTo(backdrop, event.position().toPoint())
+                    local_pt = event.position().toPoint()
+                    if watched is backdrop:
+                        pos = local_pt
+                    elif backdrop.isAncestorOf(watched):
+                        pos = watched.mapTo(backdrop, local_pt)
+                    else:
+                        pos = backdrop.mapFromGlobal(watched.mapToGlobal(local_pt))
                     prev = self._last_pointer_points.get(backdrop)
                     if prev is None or abs(pos.x() - prev.x()) >= 2 or abs(pos.y() - prev.y()) >= 2:
                         self._last_pointer_points[backdrop] = pos
@@ -1106,8 +1115,9 @@ class MonitorApp(QMainWindow):
             self.sound_switch.blockSignals(True)
             self.sound_switch.setChecked(state["sound_enabled"])
             self.sound_switch.blockSignals(False)
-        if self.sound_muted_label.isVisible() == state["sound_enabled"]:
-            self.sound_muted_label.setVisible(not state["sound_enabled"])
+        should_show_muted = not state["sound_enabled"]
+        if self.sound_muted_label.isHidden() == should_show_muted:
+            self.sound_muted_label.setVisible(should_show_muted)
         for action, item in self.sound_vars.items():
             desired = state["sound_actions"].get(action, True)
             if item.isChecked() != desired:
@@ -1382,6 +1392,8 @@ class MonitorApp(QMainWindow):
             if old:
                 old.stop()
             self._remote_error = ""
+            if self.remote and not self._known_addresses:
+                self._address_probed = False
             self._sync_remote_ui()
             if self.remote:
                 self._log(f"手机遥控已开启，网页端口 {self.remote.port}。", level="accent")
@@ -1464,7 +1476,7 @@ class MonitorApp(QMainWindow):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
-        if answer != QMessageBox.StandardButton.Yes:
+        if answer != QMessageBox.StandardButton.Yes or self.closed:
             return
         try:
             if self.remote:
@@ -1641,14 +1653,13 @@ class MonitorApp(QMainWindow):
                 for spin in (port, remote_port):
                     if spin is remote_port and not remote_enabled.isChecked():
                         continue
-                    cleaned_port = spin.lineEdit().text().strip(_INVISIBLE_EDGE_CHARS)
-                    if cleaned_port.isascii() and cleaned_port.isdigit():
-                        spin.lineEdit().setText(cleaned_port)
+                    normalized = spin._normalized_valid_text()
+                    if normalized is not None and spin.lineEdit().text() != normalized:
+                        spin.lineEdit().setText(normalized)
                 if alert_enabled.isChecked():
-                    raw_threshold = threshold.lineEdit().text().replace("\u3000", " ").strip(_INVISIBLE_EDGE_CHARS)
-                    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(?:\s*[Gg][Bb])?", raw_threshold)
-                    if match:
-                        threshold.lineEdit().setText(f"{match.group(1)} GB")
+                    normalized_threshold = threshold._normalized_valid_text()
+                    if normalized_threshold is not None and threshold.lineEdit().text() != normalized_threshold:
+                        threshold.lineEdit().setText(normalized_threshold)
                 if not port.hasAcceptableInput():
                     error_widget = port
                     raise ValueError("OBS 端口请填写 1–65535 之间的整数")
@@ -1701,6 +1712,7 @@ class MonitorApp(QMainWindow):
                 QMessageBox.warning(dialog, "设置未保存", str(exc))
                 if not self.closed and error_widget is not None:
                     try:
+                        scroll.ensureWidgetVisible(error_widget)
                         error_widget.setFocus()
                         error_widget.selectAll()
                     except RuntimeError:
@@ -1729,6 +1741,12 @@ class MonitorApp(QMainWindow):
         if self.help_window:
             self.help_window.backdrop.set_ambient_state(mode=self._ambient_mode, phase=self._ambient_phase)
             self.help_window.refresh_backdrop()
+            available = self._current_screen_geometry()
+            target_height = self.help_window.sizeHint().height()
+            if available is not None and available.height() > 0:
+                target_height = min(target_height, max(320, available.height() - 48))
+            if self.help_window.height() != target_height:
+                self.help_window.setFixedSize(448, target_height)
             if not self.help_window.isVisible():
                 self.help_window.show()
             elif self.help_window.isMinimized():

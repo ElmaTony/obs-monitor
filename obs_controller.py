@@ -701,8 +701,7 @@ class OBSController:
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
                 self._state["pending_action"] = ""
-                if request_sent:
-                    self._state["connected"] = False
+                self._state["connected"] = False
             if request_sent:
                 future.set_exception(OBSResultUnknownError("连接中断，操作结果未知；请查看 OBS 状态后再操作"))
             elif isinstance(exc, ValueError) and not isinstance(exc, (json.JSONDecodeError, UnicodeError)):

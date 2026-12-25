@@ -615,6 +615,25 @@ async function updateViewAvoidsRedundantDomWritesOnIdenticalPoll() {
   assert.deepEqual(counts, {state: 0, clock: 0, size: 0, commandState: 0, pairLink: 0});
 }
 
+async function connectingMessageUsesConnectingBadgeStateMatchingDesktop() {
+  const h = harness();
+  await h.respond(h.pending('/api/status'), state(1, false, {
+    connected: false, stale: true, active: false, bytes: 0, data_age_ms: null,
+    message: '正在重新连接 OBS…',
+    allowed: {start: false, pause: false, resume: false, stop: false},
+  }));
+  assert.equal(h.ids.connection.dataset.state, 'connecting');
+  assert.equal(h.ids.connection.lastElementChild.textContent, '正在连接');
+  await h.advance(800);
+  await h.respond(h.pending('/api/status'), state(2, false, {
+    connected: false, stale: true, active: false, bytes: 0, data_age_ms: null,
+    message: '未连接 OBS · 请打开 OBS 并检查 WebSocket 设置',
+    allowed: {start: false, pause: false, resume: false, stop: false},
+  }));
+  assert.equal(h.ids.connection.dataset.state, 'offline');
+  assert.equal(h.ids.connection.lastElementChild.textContent, 'OBS 未连接');
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -640,7 +659,8 @@ if (require.main === module) (async()=>{
     mobileHtmlStaticContractsEliminateBlurAndPreserveSafety,
     hostExpiryDisablesForgetAndNoticeAvoidsRedundantWrites,
     uncertainFlagAndRemotePendingActionSync,
-    updateViewAvoidsRedundantDomWritesOnIdenticalPoll]) {
+    updateViewAvoidsRedundantDomWritesOnIdenticalPoll,
+    connectingMessageUsesConnectingBadgeStateMatchingDesktop]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

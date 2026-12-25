@@ -1056,6 +1056,8 @@
     setText($('commandState'), $('pairing').hidden === false ? '尚未配对' :
       pairingBusy ? '正在更新设备配对…' : pendingControl ? pendingText :
       reconcilingControl ? '正在确认操作结果…' : current?.busy ? remotePendingText : expired() ? '等待最新状态' : '与电脑状态同步');
+    if (current && !soundBusy) setBoolProp($('sound'), 'checked', current.sound_enabled);
+    setBoolProp($('sound'), 'disabled', !current || hostExpired() || soundBusy || pairingBusy);
     setBoolProp($('forget'), 'disabled', !current || hostExpired() || pendingControl || reconcilingControl || soundBusy || pairingBusy);
   }
   function formatActionError(error, fallback) {
@@ -1083,6 +1085,7 @@
     if (!pairingBusy) setText($('forget'), '忘记此设备');
     const live = !expired();
     const hostLive = !hostExpired();
+    const connecting = !live && !current.connected && typeof current.message === 'string' && current.message.startsWith('正在');
     const hasLastSession = !current.active && (current.bytes > 0 || current.duration_ms > 0);
     lastLive = live;
     lastHostLive = hostLive;
@@ -1090,9 +1093,9 @@
     const isLive = live && current.active && !current.paused;
     const isPaused = live && current.active && current.paused;
     $('connection').classList.toggle('online', live);
-    const connState = live ? 'online' : current.connected ? 'stale' : 'offline';
+    const connState = live ? 'online' : current.connected ? 'stale' : connecting ? 'connecting' : 'offline';
     if ($('connection').dataset.state !== connState) $('connection').dataset.state = connState;
-    setText($('connection').lastElementChild, live ? 'OBS 已连接' : current.connected ? '数据已过期' : 'OBS 未连接');
+    setText($('connection').lastElementChild, live ? 'OBS 已连接' : current.connected ? '数据已过期' : connecting ? '正在连接' : 'OBS 未连接');
     setText($('state'), live ? current.state_text : current.connected ? '数据已过期' : '未连接');
     setText($('clock'), current.duration_text);
     setText($('clockLabel'), hasLastSession ? '上次录制时长' : '录制时长');
@@ -1364,7 +1367,11 @@
     pollFailures = 0;
     void poll(true);
   });
-  window.addEventListener('pagehide', cancelStatus);
+  window.addEventListener('pagehide', () => {
+    cancelStatus();
+    resetStuckButtons();
+    if (glareActive) scheduleGlare(false);
+  });
   document.addEventListener('visibilitychange', resumePage);
   $('retry').addEventListener('click', () => {
     if ($('retry').disabled || document.hidden) return;
