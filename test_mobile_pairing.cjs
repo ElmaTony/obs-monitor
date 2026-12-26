@@ -633,6 +633,42 @@ async function pagehideResetsPendingConnectAndRetryButtons() {
   assert.equal(h.ids.pairConnect.textContent, '连接电脑');
 }
 
+async function hashchangeDuringPendingOrReconcilingControlKeepsControlsLockedUntilStatus() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  await h.initial();
+  const click = h.button('pause').listeners.click();
+  const ctrlReq = h.pending('/api/control');
+  assert.ok(ctrlReq);
+  const replacement = 'M'.repeat(43);
+  h.location.hash = '#token=' + replacement;
+  h.events.hashchange();
+  await flush();
+  assert.ok(h.buttons.every(b => b.disabled), 'Controls must stay locked until new token status reconciles');
+  assert.equal(h.ids.forget.disabled, true, 'Forget must stay disabled while reconciling control');
+  assert.equal(h.ids.commandState.textContent, '正在确认操作结果…');
+  ctrlReq.done = true;
+  ctrlReq.reject(Object.assign(Error('aborted'), {name: 'AbortError'}));
+  await click;
+  await h.respond(h.pending('/api/status'), state(15, true));
+  assert.equal(h.button('resume').disabled, false);
+  assert.equal(h.ids.forget.disabled, false);
+  assert.equal(h.ids.commandState.textContent, '与电脑状态同步');
+}
+
+async function requirePairingClearsLingeringToastFromPreviousSession() {
+  const h = harness(false, {hash: '#token=' + savedToken});
+  await h.initial();
+  const click = h.button('pause').listeners.click();
+  await h.respond(h.pending('/api/control'), {ok: true, message: '暂停录制成功', state: state(2, true)});
+  await click;
+  assert.equal(h.ids.toast.classList.contains('show'), true);
+  assert.equal(h.ids.toast.textContent, '暂停录制成功');
+  await h.respond(h.pending('/api/status'), {message: '配对已重置'}, 401);
+  assert.equal(h.ids.pairing.hidden, false);
+  assert.equal(h.ids.toast.classList.contains('show'), false);
+  assert.equal(h.ids.toast.textContent, '');
+}
+
 (async()=>{
   let failed = 0;
   const tests = [closeAndReopenBrowserAtRoot,cookieOnlyPairingWorksWithBlockedStorage,
@@ -663,7 +699,9 @@ async function pagehideResetsPendingConnectAndRetryButtons() {
     invalidLinkDuringPairingBackoffStopsOldPollingAndKeyCode229Ignored,
     hiddenHashchangeCancelsInFlightOldTokenPoll,
     hashchangeDuringInFlightSoundRestoresSoundSwitchState,
-    pagehideResetsPendingConnectAndRetryButtons];
+    pagehideResetsPendingConnectAndRetryButtons,
+    hashchangeDuringPendingOrReconcilingControlKeepsControlsLockedUntilStatus,
+    requirePairingClearsLingeringToastFromPreviousSession];
   for (const test of tests) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }

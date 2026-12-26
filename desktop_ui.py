@@ -660,6 +660,14 @@ class MonitorApp(QMainWindow):
             self._clear_backdrop_pointer(self.workspace)
         super().leaveEvent(event)
 
+    def _is_owned_window(self, widget):
+        node = widget
+        while node is not None:
+            if node is self:
+                return True
+            node = node.parentWidget()
+        return False
+
     def eventFilter(self, watched, event):
         etype = event.type()
         if etype == QEvent.Type.DevicePixelRatioChange:
@@ -695,7 +703,7 @@ class MonitorApp(QMainWindow):
                         backdrop.set_pointer_pos(pos)
             except RuntimeError:
                 pass
-        elif isinstance(watched, (QMainWindow, QDialog)) and (watched is self or self.isAncestorOf(watched)):
+        elif isinstance(watched, (QMainWindow, QDialog)) and self._is_owned_window(watched):
             if etype in (QEvent.Type.Show, QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate):
                 if etype == QEvent.Type.WindowDeactivate and not self.closed:
                     try:
@@ -705,7 +713,7 @@ class MonitorApp(QMainWindow):
                         pass
                 self._sync_title_bars(self._title_colors, force=True)
                 QTimer.singleShot(0, self, lambda: self._sync_title_bars(self._title_colors, force=True))
-            elif etype == QEvent.Type.Leave and not self.closed:
+            elif etype in (QEvent.Type.Leave, QEvent.Type.Hide) and not self.closed:
                 try:
                     backdrop = self.workspace if watched is self else getattr(watched, "backdrop", None)
                     self._clear_backdrop_pointer(backdrop)
@@ -879,6 +887,8 @@ class MonitorApp(QMainWindow):
         self._sync_activity_chrome()
 
     def open_activity_log(self):
+        if self.closed:
+            return
         if self.activity_window and self.activity_window.isVisible():
             if self.activity_window.isMinimized():
                 self.activity_window.showNormal()
@@ -1300,12 +1310,13 @@ class MonitorApp(QMainWindow):
         if self.closed:
             return
         self._address_probe_running = False
+        if not self.remote:
+            return
         first_probe = not self._address_probed
         self._address_probed = True
         if addresses != self._known_addresses or first_probe:
             self._known_addresses = list(addresses)
-            if self.remote:
-                self._sync_remote_ui(discover=False)
+            self._sync_remote_ui(discover=False)
 
     def _sync_remote_ui(self, error="手机遥控已关闭", discover=True):
         if self.remote:
@@ -1366,7 +1377,7 @@ class MonitorApp(QMainWindow):
             getattr(candidate, key) != getattr(previous, key)
             for key in ("obs_host", "obs_port", "obs_password")
         )
-        if obs_changed and self.controller.snapshot()["busy"]:
+        if obs_changed and (self._busy or self.controller.snapshot()["busy"]):
             raise ValueError("正在确认录制操作，请等待操作完成后再修改 OBS 连接")
         remote_changed = (candidate.remote_port, candidate.remote_enabled) != (previous.remote_port, previous.remote_enabled)
         replace_remote = candidate.remote_enabled and (remote_changed or self.remote is None)
@@ -1392,7 +1403,11 @@ class MonitorApp(QMainWindow):
             if old:
                 old.stop()
             self._remote_error = ""
-            if self.remote and not self._known_addresses:
+            if not self.remote:
+                self._known_addresses = []
+                self._address_probed = False
+                self._address_manually_selected = False
+            elif not self._known_addresses:
                 self._address_probed = False
             self._sync_remote_ui()
             if self.remote:
@@ -1486,7 +1501,8 @@ class MonitorApp(QMainWindow):
                     self.pairing_identity = PairingIdentity.persistent()
                 self.pairing_identity.rotate()
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(parent, "配对未重置", str(exc))
+            warn_parent = self.settings_window if (self.settings_window and self.settings_window.isVisible()) else self
+            QMessageBox.warning(warn_parent, "配对未重置", str(exc))
             return
         if self.remote:
             self._refresh_qr()
@@ -1494,6 +1510,8 @@ class MonitorApp(QMainWindow):
         self._log("手机配对已重置，旧链接失效；请使用新链接或二维码连接。", level="amber")
 
     def open_settings(self):
+        if self.closed:
+            return
         if self.settings_window and self.settings_window.isVisible():
             if self.settings_window.isMinimized():
                 self.settings_window.showNormal()
@@ -1710,7 +1728,7 @@ class MonitorApp(QMainWindow):
                     elif "凭据过长" in message:
                         error_widget = password
                 QMessageBox.warning(dialog, "设置未保存", str(exc))
-                if not self.closed and error_widget is not None:
+                if not self.closed and self.settings_window is dialog and dialog.isVisible() and error_widget is not None:
                     try:
                         scroll.ensureWidgetVisible(error_widget)
                         error_widget.setFocus()
@@ -1738,6 +1756,8 @@ class MonitorApp(QMainWindow):
             self._log(f"使用说明展示状态未保存，下次启动会再次显示：{exc}", level="amber")
 
     def show_help(self):
+        if self.closed:
+            return
         if self.help_window:
             self.help_window.backdrop.set_ambient_state(mode=self._ambient_mode, phase=self._ambient_phase)
             self.help_window.refresh_backdrop()

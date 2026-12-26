@@ -634,6 +634,30 @@ async function connectingMessageUsesConnectingBadgeStateMatchingDesktop() {
   assert.equal(h.ids.connection.lastElementChild.textContent, 'OBS 未连接');
 }
 
+async function rejectedControl409AppliesReturnedStateImmediately() {
+  const h = harness();
+  await h.initial();
+  assert.equal(h.button('pause').disabled, false);
+  assert.equal(h.button('start').disabled, true);
+  const click = h.button('pause').listeners.click();
+  await h.respond(h.pending('/api/control'), {
+    ok: false,
+    message: '当前状态不能暂停录制',
+    state: state(4, false, {
+      active: false,
+      paused: false,
+      state_text: '准备就绪',
+      allowed: {start: true, pause: false, resume: false, stop: false},
+    }),
+  }, 409);
+  await click;
+  // Before the follow-up status poll resolves, controls must already reflect the returned state.
+  assert.equal(h.button('pause').disabled, true);
+  assert.equal(h.button('stop').disabled, true);
+  assert.equal(h.button('start').disabled, false);
+  assert.equal(h.ids.state.textContent, '准备就绪');
+}
+
 module.exports = {harness, state, flush};
 if (require.main === module) (async()=>{
   let failed=0;
@@ -660,7 +684,8 @@ if (require.main === module) (async()=>{
     hostExpiryDisablesForgetAndNoticeAvoidsRedundantWrites,
     uncertainFlagAndRemotePendingActionSync,
     updateViewAvoidsRedundantDomWritesOnIdenticalPoll,
-    connectingMessageUsesConnectingBadgeStateMatchingDesktop]) {
+    connectingMessageUsesConnectingBadgeStateMatchingDesktop,
+    rejectedControl409AppliesReturnedStateImmediately]) {
     try {await test();console.log('PASS',test.name);} catch(error){failed++;console.error('FAIL',test.name,error.message);}
   }
   if(failed) process.exitCode=1;

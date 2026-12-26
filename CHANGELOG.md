@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2.5.2
+
+- 修复桌面设置弹窗键盘与数值校验缺陷：`PasswordField._refocus_after_click()` 仅在按钮未处于键盘焦点态时回焦密码框，解决使用 `Tab` 键切至「显示 / 隐藏」按钮后连按空格切换密文反将空格键入 OBS 密码的问题；重写 `ValidatedSpinBox.hasAcceptableInput()` 与 `ValidatedDoubleSpinBox.hasAcceptableInput()` 统一复用 `_normalized_valid_text()` 单一校验源，彻底消除 `+4455`、`+2.5`、`1e2`、`2.`、`.5` 等输入在失焦、步进联动与保存校验之间的双轨分裂。
+- 修复桌面全页面按钮键盘焦点与子窗口生命周期/局域网交互缺陷：修复 `MonitorApp.eventFilter()` 误用无法跨窗口边界的 `isAncestorOf()` 导致设置、活动记录、使用说明及二级 `QMessageBox` 子弹窗全部漏掉 `Show` / `WindowActivate` / `WindowDeactivate` / `Leave` / `Hide` / `Close` 处理（深色标题栏同步、失焦与隐藏清掠光、关闭清 HWND 缓存）；补全 `desktop_theme.py` 中 `quiet` / `inline` / `outline` / `dangerOutline` / `theme` / `secondary` 按钮及 `QToolButton` 的 `:focus` 边框样式（不再被属性选择器覆盖）；关闭手机遥控时同步清空过期的局域网地址缓存并忽略延迟返回的后台网卡探测结果，避免重新开启手机遥控时闪现旧 IP 与失效二维码；`apply_settings()` 同步检查本地提交标志 `self._busy` 防止预检窗口期修改 OBS 连接打断录制命令；为设置 / 活动记录 / 使用说明弹窗补全关闭态与可见态守卫。
+- 修复跨端并发控制与 `409` 即时状态同步缺陷：`OBSController.submit()` 在录制确认等待期（`busy=True`）立即拒绝并发控制命令，避免双端或多设备并发操作排入队列并在前次操作完成后意外执行；`RemoteServer` 在 `/api/control` 返回确定性 `409` 拒绝或取消响应时附带最新公开状态快照，手机端收到后立即渲染刷新四个控制按钮，消除等待下轮状态轮询前短暂闪回旧可点态的误触窗口。
+- 修复手机遥控端切链竞态与浮层残留缺陷：`hashchange` 发生在录制操作等待确认（`pendingControl`）或结果未知对账（`reconcilingControl`）期间时，保留对账锁定直至新 token 的 `/api/status` 返回最新状态，杜绝切链提前解锁录制按钮与「忘记此设备」；`requirePairing()` 同步清除上一会话残留的操作成功 Toast 浮层。
+- 新增 4 项 Python 回归测试与 3 项手机脚本测试（总计 314 项 Python 测试与 91 项手机脚本测试）。
+
 ## 2.5.1
 
 - 修复桌面设置弹窗键盘回车与数值框交互缺陷：重写 `ValidatedSpinBox` 与 `ValidatedDoubleSpinBox` 的 `keyPressEvent()`，在输入空值、越界端口或超小数位阈值后按主键盘 `Return` / 小键盘 `Enter` 时不再静默回退旧值并误保存关闭弹窗，而是原样保留错误文本并触发保存校验报错；输入无空格单位（如 `3.6GB`）或带零宽/全角空白的合法数值后直接按回车亦可正确规范化保存；`open_settings()` 保存预处理复用 `_normalized_valid_text()` 防止非法阈值（如 `2.55`）被篡改补写单位，并在小屏滚动区域报错时自动调用 `ensureWidgetVisible()` 将目标输入框滚入视野。

@@ -419,7 +419,14 @@ class RemoteServer:
                         try:
                             payload = done_future.result(timeout=0)
                         except CancelledError:
-                            self.send_payload(409, {"ok": False, "message": "操作已取消，请稍后重试"})
+                            self.send_payload(
+                                409,
+                                {
+                                    "ok": False,
+                                    "message": "操作已取消，请稍后重试",
+                                    "state": _public_state(owner.controller.snapshot()),
+                                },
+                            )
                         except OBSResultUnknownError as real_exc:
                             self.send_payload(
                                 502,
@@ -430,7 +437,14 @@ class RemoteServer:
                                 },
                             )
                         except Exception as real_exc:
-                            self.send_payload(409, {"ok": False, "message": str(real_exc) or "操作失败"})
+                            self.send_payload(
+                                409,
+                                {
+                                    "ok": False,
+                                    "message": str(real_exc) or "操作失败",
+                                    "state": _public_state(owner.controller.snapshot()),
+                                },
+                            )
                         else:
                             if isinstance(payload, dict) and "state" in payload:
                                 payload = {**payload, "state": _public_state(payload["state"])}
@@ -473,7 +487,14 @@ class RemoteServer:
                             self.send_payload(504, {"ok": False, "message": message})
                             break
                         except CancelledError:
-                            self.send_payload(409, {"ok": False, "message": "操作已取消，请稍后重试"})
+                            self.send_payload(
+                                409,
+                                {
+                                    "ok": False,
+                                    "message": "操作已取消，请稍后重试",
+                                    "state": _public_state(owner.controller.snapshot()),
+                                },
+                            )
                             break
                         except OBSResultUnknownError as exc:
                             self.send_payload(
@@ -486,7 +507,14 @@ class RemoteServer:
                             )
                             break
                         except Exception as exc:
-                            self.send_payload(409, {"ok": False, "message": str(exc) or "操作失败"})
+                            self.send_payload(
+                                409,
+                                {
+                                    "ok": False,
+                                    "message": str(exc) or "操作失败",
+                                    "state": _public_state(owner.controller.snapshot()),
+                                },
+                            )
                             break
                         else:
                             if isinstance(result, dict) and "state" in result:

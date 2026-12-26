@@ -3528,6 +3528,165 @@ class DesktopTests(unittest.TestCase):
             future.result()
         self.assertEqual(observed_connected, [False])
 
+    def test_password_field_keyboard_space_keeps_focus_without_mutating_password(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLineEdit
+        from desktop_ui import PasswordField
+        self.app.show()
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        pw_field = dlg.findChild(PasswordField)
+        pw_field.edit.setText("secret")
+        pw_field.toggle.setFocus(Qt.FocusReason.TabFocusReason)
+        self.qt.processEvents()
+        self.assertTrue(pw_field.toggle.hasFocus())
+        QTest.keyClick(pw_field.toggle, Qt.Key.Key_Space)
+        self.qt.processEvents()
+        self.assertEqual(pw_field.edit.echoMode(), QLineEdit.EchoMode.Normal)
+        self.assertTrue(pw_field.toggle.hasFocus())
+        self.assertEqual(pw_field.edit.text(), "secret")
+        QTest.keyClick(pw_field.toggle, Qt.Key.Key_Space)
+        self.qt.processEvents()
+        self.assertEqual(pw_field.edit.echoMode(), QLineEdit.EchoMode.Password)
+        self.assertTrue(pw_field.toggle.hasFocus())
+        self.assertEqual(pw_field.edit.text(), "secret")
+        # Direct/mouse click when toggle is not keyboard-focused still moves focus to password input.
+        pw_field.edit.setFocus()
+        self.qt.processEvents()
+        pw_field.toggle.click()
+        self.qt.processEvents()
+        self.assertTrue(pw_field.edit.hasFocus())
+        dlg.reject()
+
+    def test_validated_spinboxes_unify_has_acceptable_input_with_normalized_validation(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDoubleSpinBox, QMessageBox, QPushButton, QSpinBox
+        self.app.show()
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        obs_port = dlg.findChildren(QSpinBox)[0]
+        threshold = dlg.findChild(QDoubleSpinBox)
+        save_btn = next(b for b in dlg.findChildren(QPushButton) if b.text() == "保存并应用")
+
+        for target, bad_text in (
+            (obs_port, "+4455"),
+            (threshold, "1e2"),
+            (threshold, "+2.5"),
+            (threshold, "2."),
+            (threshold, ".5"),
+        ):
+            with self.subTest(bad_text=bad_text):
+                obs_port.setValue(4455)
+                threshold.setValue(2.0)
+                target.setFocus()
+                target.lineEdit().setText(bad_text)
+                self.qt.processEvents()
+                actual_bad = target.lineEdit().text()
+                self.assertFalse(target.hasAcceptableInput())
+                saved = []
+                with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+                     patch.object(QMessageBox, "warning") as warn:
+                    save_btn.click()
+                    self.qt.processEvents()
+                warn.assert_called_once()
+                self.assertEqual(saved, [])
+                self.assertEqual(target.lineEdit().text(), actual_bad)
+                with patch.object(self.app, "apply_settings", side_effect=lambda c: saved.append(c) or self.config), \
+                     patch.object(QMessageBox, "warning") as warn:
+                    QTest.keyClick(target, Qt.Key.Key_Return)
+                    self.qt.processEvents()
+                warn.assert_called_once()
+                self.assertEqual(saved, [])
+                self.assertEqual(target.lineEdit().text(), actual_bad)
+        dlg.reject()
+
+    def test_controller_submit_rejects_concurrent_command_while_busy_and_409_returns_state(self):
+        controller = core.OBSController(settings.AppConfig())
+        controller._observe({"outputActive": True, "outputPaused": False, "outputBytes": 512, "outputDuration": 1200})
+        controller._update(busy=True, pending_action="pause", last_file="C:/secret/rec.mkv")
+        rejected = controller.submit("stop")
+        with self.assertRaisesRegex(core.OBSRequestError, "正在确认上一次录制操作"):
+            rejected.result()
+
+        server = RemoteServer(controller, host="127.0.0.1", port=0)
+        server.start()
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{server.port}/api/control",
+                data=b'{"action":"stop"}',
+                headers={"Content-Type": "application/json", "X-OBS-Token": server.token},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=3)
+            self.assertEqual(ctx.exception.code, 409)
+            body = json.loads(ctx.exception.read().decode("utf-8"))
+            self.assertFalse(body["ok"])
+            self.assertIn("state", body)
+            self.assertTrue(body["state"]["busy"])
+            self.assertEqual(body["state"]["pending_action"], "pause")
+            self.assertNotIn("last_file", body["state"])
+        finally:
+            server.stop()
+
+    def test_disabling_remote_clears_stale_addresses_ignores_late_probe_and_local_busy_blocks_settings(self):
+        from PySide6.QtCore import QPoint
+        from desktop_ui import build_stylesheet
+        self._fake_phone_service()
+        self.app._known_addresses = ["192.0.2.10"]
+        self.app._address_probed = True
+        self.app._address_manually_selected = True
+        disable_cfg = settings.AppConfig(remote_enabled=False, remote_port=8765)
+        with patch.object(settings.AppConfig, "save"):
+            self.app.apply_settings(disable_cfg)
+        self.assertIsNone(self.app.remote)
+        self.assertEqual(self.app._known_addresses, [])
+        self.assertFalse(self.app._address_probed)
+        self.assertFalse(self.app._address_manually_selected)
+        # Late probe result arriving while remote is disabled must not pollute cached LAN addresses.
+        self.app._address_probe_running = True
+        self.app._on_addresses_ready(["192.0.2.99"])
+        self.assertFalse(self.app._address_probe_running)
+        self.assertEqual(self.app._known_addresses, [])
+        self.assertFalse(self.app._address_probed)
+
+        # Local pending command (_busy=True before controller thread enters busy) must still block OBS config edits.
+        self.app._busy = True
+        with self.assertRaisesRegex(ValueError, "等待操作完成"):
+            self.app.apply_settings(settings.AppConfig(obs_port=4567, remote_enabled=False))
+        self.app._busy = False
+
+        # Hiding/deactivating reusable help dialog clears pointer cache; focus rules exist for all button kinds.
+        from PySide6.QtCore import QEvent
+        self.app.show()
+        self.app.show_help()
+        self.qt.processEvents()
+        self.app.help_window.backdrop.set_pointer_pos(QPoint(12, 12))
+        self.app._last_pointer_points[self.app.help_window.backdrop] = QPoint(12, 12)
+        self.qt.sendEvent(self.app.help_window, QEvent(QEvent.Type.WindowDeactivate))
+        self.assertIsNone(self.app.help_window.backdrop.pointer_pos())
+        self.assertNotIn(self.app.help_window.backdrop, self.app._last_pointer_points)
+        self.app._last_pointer_points[self.app.help_window.backdrop] = QPoint(16, 16)
+        self.app.help_window.hide()
+        self.qt.processEvents()
+        self.assertNotIn(self.app.help_window.backdrop, self.app._last_pointer_points)
+        qss = build_stylesheet("light")
+        for selector in (
+            "QPushButton[kind='quiet']:focus",
+            "QPushButton[kind='inline']:focus",
+            "QPushButton[kind='outline']:focus",
+            "QPushButton[kind='dangerOutline']:focus",
+            "QPushButton[kind='theme']:focus",
+            "QPushButton[kind='secondary']:focus",
+            "QToolButton:focus",
+        ):
+            self.assertIn(selector, qss)
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):

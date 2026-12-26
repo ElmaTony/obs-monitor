@@ -501,17 +501,22 @@ QPushButton:pressed {{background:{glass_disabled};}}
 QPushButton:focus {{border:1px solid {p['accent']};}}
 QPushButton[kind='quiet'] {{border:1px solid transparent;border-radius:10px;background:transparent;padding:4px 9px;color:{p['text_secondary'] if not dark else p['muted']};}}
 QPushButton[kind='quiet']:hover {{background:{glass_ctrl};border-color:{glass_line};color:{p['text']};}}
+QPushButton[kind='quiet']:focus {{border-color:{p['accent']};}}
 QPushButton[kind='inline'] {{border:1px solid transparent;background:transparent;padding:1px 8px;border-radius:7px;color:{p['muted']};font-size:11px;}}
 QPushButton[kind='inline']:hover {{background:{glass_ctrl};border-color:{glass_line};color:{p['text']};}}
+QPushButton[kind='inline']:focus {{border-color:{p['accent']};}}
 QPushButton[kind='inline']:disabled {{color:{p['disabled']};background:transparent;border-color:transparent;}}
 QPushButton[kind='outline'] {{border:1px solid {glass_line};border-radius:10px;background:{glass_ctrl};color:{p['text_secondary']};font-size:12px;}}
 QPushButton[kind='outline']:hover {{background:{glass_ctrl_hover};border-color:{glass_line_strong};color:{p['text']};}}
+QPushButton[kind='outline']:focus {{border-color:{p['accent']};}}
 QPushButton[kind='outline']:disabled {{color:{p['disabled']};background:{glass_disabled};border-color:{glass_line};}}
 QPushButton[kind='dangerOutline'] {{border:1px solid {glass_line};border-radius:10px;background:{glass_ctrl};color:{p['text_secondary']};font-size:12px;}}
 QPushButton[kind='dangerOutline']:hover {{background:{danger_hover_bg};border-color:{danger_hover_bd};color:{p['red']};}}
+QPushButton[kind='dangerOutline']:focus {{border-color:{p['accent']};}}
 QPushButton[kind='dangerOutline']:disabled {{color:{p['disabled']};background:{glass_disabled};border-color:{glass_line};}}
-QPushButton[kind='theme'] {{border:0;background:transparent;padding:2px 4px;color:{p['text_secondary'] if not dark else p['muted']};font-size:11px;border-radius:7px;}}
+QPushButton[kind='theme'] {{border:1px solid transparent;background:transparent;padding:2px 4px;color:{p['text_secondary'] if not dark else p['muted']};font-size:11px;border-radius:7px;}}
 QPushButton[kind='theme']:hover {{background:transparent;color:{p['text']};}}
+QPushButton[kind='theme']:focus {{border-color:{p['accent']};}}
 QPushButton[kind='theme']:checked {{background:transparent;color:{p['primary']};font-weight:600;}}
 QPushButton[kind='action'] {{border-radius:12px;font-size:12px;font-weight:600;padding:6px 10px;}}
 QPushButton[action='start'] {{background:{start_bg};border:1px solid {p['primary']};color:{p['on_primary']};font-weight:600;border-radius:12px;}}
@@ -529,9 +534,11 @@ QPushButton[action='resume'][pending='true']:disabled {{color:{p['accent']};back
 QPushButton[action='stop'][pending='true']:disabled {{color:{p['red']};background:{p['red_bg']};border:1px solid {p['red']};}}
 QPushButton[kind='secondary'] {{background:{p['primary_soft']};color:{p['primary']};border:1px solid {glass_line};border-radius:10px;font-weight:600;font-size:12px;}}
 QPushButton[kind='secondary']:hover {{border-color:{p['primary']};}}
+QPushButton[kind='secondary']:focus {{border-color:{p['accent']};}}
 QPushButton[kind='secondary']:disabled {{background:{glass_disabled};color:{p['disabled']};border-color:{glass_line};}}
-QToolButton {{background:transparent;border:0;border-radius:7px;padding:3px;}}
+QToolButton {{background:transparent;border:1px solid transparent;border-radius:7px;padding:3px;}}
 QToolButton:hover {{background:{glass_ctrl};}}
+QToolButton:focus {{border-color:{p['accent']};}}
 QToolButton[kind='preview']:hover {{background:{glass_ctrl};}}
 QCheckBox {{spacing:7px;font-size:12px;}}
 QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{background:{glass_field};border:1px solid {glass_line};border-radius:9px;padding:4px 7px;min-height:18px;}}

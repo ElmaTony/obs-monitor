@@ -766,6 +766,9 @@ class ValidatedSpinBox(QSpinBox):
         normalized = self._normalized_valid_text()
         return int(normalized) if normalized is not None else None
 
+    def hasAcceptableInput(self):
+        return self._normalized_valid_text() is not None
+
     def focusOutEvent(self, event):
         normalized = self._normalized_valid_text()
         if normalized is not None:
@@ -823,6 +826,9 @@ class ValidatedDoubleSpinBox(QDoubleSpinBox):
         if normalized is None:
             return None
         return float(normalized[:-3])
+
+    def hasAcceptableInput(self):
+        return self._normalized_valid_text() is not None
 
     def focusOutEvent(self, event):
         normalized = self._normalized_valid_text()
@@ -966,7 +972,9 @@ class PasswordField(QFrame):
         self.toggle.setText("隐藏" if visible else "显示")
 
     def _refocus_after_click(self):
-        if self.isEnabled() and self.edit.isEnabled():
+        # Preserve keyboard focus when the user tabbed to the reveal toggle and pressed Space;
+        # otherwise pressing Space again to hide would type a space into the password.
+        if self.isEnabled() and self.edit.isEnabled() and not self.toggle.hasFocus():
             self.edit.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _sync_focus(self):

@@ -1010,6 +1010,7 @@
         const error = new Error(value.message || '操作失败');
         error.status = response.status;
         error.uncertain = Boolean(value.uncertain);
+        if (value.state && typeof value.state === 'object' && !Array.isArray(value.state)) error.state = value.state;
         throw error;
       }
       return value;
@@ -1179,6 +1180,9 @@
     pairingGeneration++;
     resetInFlight();
     cancelStatus();
+    clearTimeout(toastTimer);
+    $('toast').classList.remove('show');
+    $('toast').textContent = '';
     stopped = true;
     token = '';
     rememberToken('');
@@ -1262,6 +1266,8 @@
       if (error.name === 'AbortError' || uncertainStatus || (!error.status && !error.localError)) {
         reconcilingControl = true;
         reconcilePollGeneration = statusGeneration + 1;
+      } else if (error.state) {
+        try {render(error.state, false);} catch {}
       }
       toast(formatActionError(error, '无法连接电脑，操作状态未知，正在重新确认。'));
     } finally {
@@ -1344,11 +1350,16 @@
       return;
     }
     if (candidate === token && !stopped && current) return;
+    const hadUncertainControl = pendingControl || reconcilingControl;
     notice('');
     if (typeof $('pairLink').setAttribute === 'function') $('pairLink').setAttribute('aria-invalid', 'false');
     pairingGeneration++;
     resetInFlight();
     cancelStatus();
+    if (hadUncertainControl && current) {
+      reconcilingControl = true;
+      reconcilePollGeneration = statusGeneration + 1;
+    }
     $('forget').textContent = '忘记此设备';
     enableButtons();
     if (!document.hidden) {

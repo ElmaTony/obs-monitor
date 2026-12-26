@@ -412,6 +412,8 @@ class OBSController:
                 future.set_exception(ConnectionError("OBS 尚未连接，请先在电脑上检查连接设置"))
             elif self._reconfiguring:
                 future.set_exception(ConnectionError("OBS 连接设置正在更新，请稍后重试"))
+            elif self._state["busy"]:
+                future.set_exception(OBSRequestError("正在确认上一次录制操作，请稍候再试"))
             else:
                 try:
                     self._commands.put_nowait((action, future, time.monotonic()))
