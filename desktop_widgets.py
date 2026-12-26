@@ -208,6 +208,16 @@ class GlassCard(QFrame):
         self.elevation = elevation
         self._backdrop = None
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.destroyed.connect(self._detach_backdrop)
+
+    def _detach_backdrop(self):
+        backdrop = self._backdrop
+        self._backdrop = None
+        if backdrop is not None:
+            try:
+                backdrop.unregister_card(self)
+            except RuntimeError:
+                pass
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -271,7 +281,7 @@ class GlassCard(QFrame):
         # 3. Diagonal skylight reflection sheen.
         sheen = QLinearGradient(0, 0, self.width() * 0.85, self.height())
         sheen.setColorAt(0.0, _rgba(p["glass_sheen_top"]))
-        sheen.setColorAt(0.38, QColor(255, 250, 245, 4 if p is PALETTES["dark"] else 8))
+        sheen.setColorAt(0.38, QColor(220, 228, 244, 4) if p is PALETTES["dark"] else QColor(255, 250, 245, 8))
         sheen.setColorAt(0.72, QColor(255, 255, 255, 0))
         sheen.setColorAt(1.0, _rgba(p["glass_sheen_bottom"]))
         painter.fillPath(fill_path, sheen)
@@ -293,7 +303,7 @@ class GlassCard(QFrame):
         rim = QLinearGradient(0, 0, self.width() * 0.72, self.height())
         rim.setColorAt(0.0, _rgba(p["glass_rim_top"]))
         rim.setColorAt(0.38, _rgba(p["glass_rim_mid"]))
-        rim.setColorAt(0.70, QColor(255, 248, 240, 6 if p is PALETTES["dark"] else 10))
+        rim.setColorAt(0.70, QColor(220, 228, 244, 10) if p is PALETTES["dark"] else QColor(255, 248, 240, 10))
         rim.setColorAt(1.0, _rgba(p["glass_rim_bottom"]))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(rim, 1.0))
@@ -375,6 +385,13 @@ class QRCodeWidget(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setFixedSize(116, 116)
         self.setWordWrap(True)
+        self._error_state = False
+
+    def set_error_state(self, is_error):
+        flag = bool(is_error)
+        if self._error_state != flag:
+            self._error_state = flag
+            self.update()
 
     def paintEvent(self, event):
         owner = _find_theme_owner(self)
@@ -390,10 +407,14 @@ class QRCodeWidget(QLabel):
         path.addRoundedRect(rect, 14.0, 14.0)
         if has_qr:
             bg = QColor(p["qr_bg"])
-            border = QColor(255, 240, 224, 34) if dark else QColor(112, 96, 80, 34)
+            border = QColor(255, 255, 255, 36) if dark else QColor(112, 96, 80, 34)
         else:
-            bg = QColor("#161413") if dark else QColor("#f5efe7")
-            border = QColor(245, 230, 214, 22) if dark else QColor(112, 96, 80, 30)
+            bg = QColor("#111318") if dark else QColor("#f5efe7")
+            if self._error_state:
+                border = QColor(p["red"])
+                border.setAlpha(155 if dark else 115)
+            else:
+                border = QColor(220, 228, 244, 24) if dark else QColor(112, 96, 80, 30)
         painter.fillPath(path, bg)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(border, 1.0))
@@ -404,12 +425,28 @@ class QRCodeWidget(QLabel):
             y = (self.height() - size.height()) * 0.5
             painter.drawPixmap(QPointF(x, y), pm)
         else:
-            painter.setFont(self.font())
-            painter.setPen(QColor(p["muted"]))
+            label_font = QFont(self.font())
+            raw_text = self.text()
+            if len(raw_text) > 16:
+                label_font.setPixelSize(11)
+            painter.setFont(label_font)
+            painter.setPen(QColor(p["red"] if self._error_state else p["muted"]))
+            text_rect = self.rect().adjusted(9, 9, -9, -9)
+            display_text = raw_text
+            if len(display_text) > 28 and "\n" not in display_text:
+                metrics = QFontMetrics(label_font, painter.device())
+                flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere
+                if metrics.boundingRect(text_rect, flags, display_text).height() > text_rect.height():
+                    while len(display_text) > 8:
+                        display_text = display_text[:-1]
+                        candidate = display_text.rstrip("，。：；、 ") + "…"
+                        if metrics.boundingRect(text_rect, flags, candidate).height() <= text_rect.height():
+                            display_text = candidate
+                            break
             painter.drawText(
-                self.rect().adjusted(8, 8, -8, -8),
-                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                self.text(),
+                text_rect,
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere,
+                display_text,
             )
         painter.end()
 
@@ -552,21 +589,21 @@ class SegmentedThemeBar(QFrame):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         outer = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
-        painter.setPen(QPen(QColor(56, 50, 45, 195) if dark else QColor(120, 104, 88, 36), 1.0))
-        painter.setBrush(QColor(24, 21, 19, 175) if dark else QColor(235, 228, 218, 128))
+        painter.setPen(QPen(QColor(220, 228, 244, 28) if dark else QColor(120, 104, 88, 36), 1.0))
+        painter.setBrush(QColor(15, 17, 22, 228) if dark else QColor(235, 228, 218, 128))
         painter.drawRoundedRect(outer, 10, 10)
 
         slot_w = float(self.SLOT_WIDTH)
         x = 3.0 + self._position * (slot_w + 2.0)
         pill = QRectF(x, 3.0, slot_w, max(16.0, self.height() - 6.0))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 82 if dark else 22))
+        painter.setBrush(QColor(0, 0, 0, 104 if dark else 22))
         painter.drawRoundedRect(pill.adjusted(0, 1.2, 0, 1.2), 7.5, 7.5)
         pill_grad = QLinearGradient(pill.left(), pill.top(), pill.left(), pill.bottom())
         if dark:
-            pill_grad.setColorAt(0.0, QColor(72, 65, 59, 240))
-            pill_grad.setColorAt(1.0, QColor(48, 43, 39, 232))
-            rim = QColor(255, 238, 220, 38)
+            pill_grad.setColorAt(0.0, QColor(50, 55, 68, 248))
+            pill_grad.setColorAt(1.0, QColor(36, 40, 50, 242))
+            rim = QColor(255, 255, 255, 42)
         else:
             pill_grad.setColorAt(0.0, QColor(255, 255, 255, 248))
             pill_grad.setColorAt(1.0, QColor(248, 243, 236, 236))
@@ -649,20 +686,30 @@ class ToggleSwitch(QCheckBox):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         track = QRectF(1.0, 2.0, 40.0, 20.0)
-        off_c = QColor(42, 38, 34, 218) if dark else QColor(112, 96, 80, 52)
-        on_c = QColor(p["text_secondary"]) if not dark else QColor(138, 126, 114, 236)
+        hovered = self.underMouse() and self.isEnabled()
+        off_c = QColor(34, 38, 48, 236) if dark else QColor(112, 96, 80, 52)
+        on_c = (
+            (QColor("#3c84c9") if hovered else QColor("#2f74b5"))
+            if dark
+            else QColor(p["text_secondary"])
+        )
         track_c = QColor(
             round(off_c.red() + (on_c.red() - off_c.red()) * t),
             round(off_c.green() + (on_c.green() - off_c.green()) * t),
             round(off_c.blue() + (on_c.blue() - off_c.blue()) * t),
             round(off_c.alpha() + (on_c.alpha() - off_c.alpha()) * t),
         )
-        hovered = self.underMouse() and self.isEnabled()
-        border_c = (
-            QColor(116, 105, 94, 224) if hovered else QColor(78, 70, 62, 200)
-        ) if dark else (
-            QColor(112, 96, 80, 82) if hovered else QColor(112, 96, 80, 48)
-        )
+        if dark:
+            off_bd = QColor(96, 104, 128, 232) if hovered else QColor(64, 70, 88, 212)
+            on_bd = QColor(126, 194, 250, 186) if hovered else QColor(104, 176, 240, 148)
+            border_c = QColor(
+                round(off_bd.red() + (on_bd.red() - off_bd.red()) * t),
+                round(off_bd.green() + (on_bd.green() - off_bd.green()) * t),
+                round(off_bd.blue() + (on_bd.blue() - off_bd.blue()) * t),
+                round(off_bd.alpha() + (on_bd.alpha() - off_bd.alpha()) * t),
+            )
+        else:
+            border_c = QColor(112, 96, 80, 82) if hovered else QColor(112, 96, 80, 48)
         painter.setBrush(track_c)
         painter.setPen(QPen(border_c, 1.0))
         painter.drawRoundedRect(track, 10.0, 10.0)
@@ -670,19 +717,19 @@ class ToggleSwitch(QCheckBox):
         knob_x = 3.5 + t * 19.0
         knob_rect = QRectF(knob_x, 4.5, 15.0, 15.0)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 86 if dark else 36))
+        painter.setBrush(QColor(0, 0, 0, 96 if dark else 36))
         painter.drawEllipse(knob_rect.adjusted(0, 1.0, 0, 1.0))
         knob_grad = QLinearGradient(knob_rect.left(), knob_rect.top(), knob_rect.left(), knob_rect.bottom())
         if dark:
             top_c = QColor(
-                round(200 + (251 - 200) * t),
-                round(191 + (248 - 191) * t),
-                round(181 + (244 - 181) * t),
+                round(192 + (255 - 192) * t),
+                round(198 + (255 - 198) * t),
+                round(212 + (255 - 212) * t),
             )
             bot_c = QColor(
-                round(168 + (232 - 168) * t),
-                round(159 + (224 - 159) * t),
-                round(149 + (214 - 149) * t),
+                round(156 + (238 - 156) * t),
+                round(163 + (241 - 163) * t),
+                round(178 + (246 - 178) * t),
             )
             knob_grad.setColorAt(0.0, top_c)
             knob_grad.setColorAt(1.0, bot_c)
@@ -724,16 +771,28 @@ class ChoiceCheck(QCheckBox):
         y = round((self.height() - 17.0) * 0.5)
         box = QRectF(1.0, y, 17.0, 17.0)
         if self.isChecked():
-            fill = QColor("#2c2824") if dark else QColor(255, 253, 250, 228)
-            border = p["line"] if self._dimmed else (p["accent"] if hovered else p["line_strong"])
+            if dark:
+                if self._dimmed:
+                    fill = QColor("#242834")
+                    border = "#363c4c"
+                else:
+                    fill = QColor("#3578b8" if hovered else "#265c91")
+                    border = "#68b8f8" if hovered else "#4689c7"
+            else:
+                fill = QColor(255, 253, 250, 228)
+                border = p["line"] if self._dimmed else (p["accent"] if hovered else p["line_strong"])
         else:
-            fill = QColor("#171513") if dark else QColor(255, 252, 248, 136)
-            border = p["line_strong"] if hovered else p["line"]
+            fill = QColor("#13151c") if dark else QColor(255, 252, 248, 136)
+            border = ("#5c6478" if hovered else "#3b4152") if dark else (p["line_strong"] if hovered else p["line"])
         painter.setPen(QPen(QColor(border), 1.0))
         painter.setBrush(fill)
         painter.drawRoundedRect(box, 5.0, 5.0)
         if self.isChecked():
-            check_color = p["disabled_icon"] if self._dimmed else p["text"]
+            check_color = (
+                (p["muted"] if self._dimmed else "#ffffff")
+                if dark
+                else (p["disabled_icon"] if self._dimmed else p["text"])
+            )
             painter.setPen(QPen(QColor(check_color), 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             painter.drawLine(QPointF(5.0, y + 8.6), QPointF(8.0, y + 11.7))
             painter.drawLine(QPointF(8.0, y + 11.7), QPointF(13.8, y + 5.6))
@@ -766,6 +825,15 @@ class ValidatedSpinBox(QSpinBox):
         normalized = self._normalized_valid_text()
         return int(normalized) if normalized is not None else None
 
+    def _stepping_bound_value(self):
+        valid = self._parsed_valid_value()
+        if valid is not None:
+            return valid
+        raw = self.lineEdit().text().strip(_INVISIBLE_EDGE_CHARS)
+        if re.fullmatch(r"-?[0-9]+", raw):
+            return int(raw)
+        return None
+
     def hasAcceptableInput(self):
         return self._normalized_valid_text() is not None
 
@@ -797,6 +865,19 @@ class ValidatedSpinBox(QSpinBox):
             if self.lineEdit().text() != normalized:
                 self.lineEdit().setText(normalized)
             self.interpretText()
+            super().stepBy(steps)
+            return
+        raw_num = self._stepping_bound_value()
+        if raw_num is not None:
+            if raw_num > self.maximum():
+                self.setValue(self.maximum())
+                self.lineEdit().setText(str(self.maximum()))
+                return
+            if raw_num < self.minimum():
+                self.setValue(self.minimum())
+                self.lineEdit().setText(str(self.minimum()))
+                return
+        self.lineEdit().setText(str(self.value()))
         super().stepBy(steps)
 
 
@@ -827,6 +908,19 @@ class ValidatedDoubleSpinBox(QDoubleSpinBox):
             return None
         return float(normalized[:-3])
 
+    def _stepping_bound_value(self):
+        valid = self._parsed_valid_value()
+        if valid is not None:
+            return valid
+        raw = self.lineEdit().text().replace("\u3000", " ").strip(_INVISIBLE_EDGE_CHARS)
+        match = re.fullmatch(r"(-?[0-9]+(?:\.[0-9]+)?)(?:\s*[Gg][Bb])?", raw)
+        if match:
+            try:
+                return float(match.group(1))
+            except ValueError:
+                return None
+        return None
+
     def hasAcceptableInput(self):
         return self._normalized_valid_text() is not None
 
@@ -858,6 +952,19 @@ class ValidatedDoubleSpinBox(QDoubleSpinBox):
             if self.lineEdit().text() != normalized:
                 self.lineEdit().setText(normalized)
             self.interpretText()
+            super().stepBy(steps)
+            return
+        raw_num = self._stepping_bound_value()
+        if raw_num is not None:
+            if raw_num > self.maximum():
+                self.setValue(self.maximum())
+                self.lineEdit().setText(self.textFromValue(self.maximum()) + self.suffix())
+                return
+            if raw_num < self.minimum():
+                self.setValue(self.minimum())
+                self.lineEdit().setText(self.textFromValue(self.minimum()) + self.suffix())
+                return
+        self.lineEdit().setText(self.textFromValue(self.value()) + self.suffix())
         super().stepBy(steps)
 
 
@@ -907,7 +1014,12 @@ class NumberField(QFrame):
             pass
 
     def _update_buttons(self):
-        parsed = self.spin._parsed_valid_value() if hasattr(self.spin, "_parsed_valid_value") else None
+        if hasattr(self.spin, "_stepping_bound_value"):
+            parsed = self.spin._stepping_bound_value()
+        elif hasattr(self.spin, "_parsed_valid_value"):
+            parsed = self.spin._parsed_valid_value()
+        else:
+            parsed = None
         current = self.spin.value() if parsed is None else parsed
         can_dec = current > self.spin.minimum()
         can_inc = current < self.spin.maximum()
@@ -1052,15 +1164,15 @@ class ActivityDelegate(QStyledItemDelegate):
         row_rect = option.rect.adjusted(1, 1, -3, -1)
         if option.state & option.state.State_Selected:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 28) if dark else QColor(112, 96, 80, 28))
+            painter.setBrush(QColor(220, 228, 244, 24) if dark else QColor(112, 96, 80, 28))
             painter.drawRoundedRect(QRectF(row_rect), 7, 7)
         elif option.state & option.state.State_MouseOver:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 16) if dark else QColor(112, 96, 80, 18))
+            painter.setBrush(QColor(220, 228, 244, 14) if dark else QColor(112, 96, 80, 18))
             painter.drawRoundedRect(QRectF(row_rect), 7, 7)
         elif index.row() % 2 == 1 and self.multiline:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 10) if dark else QColor(112, 96, 80, 12))
+            painter.setBrush(QColor(220, 228, 244, 8) if dark else QColor(112, 96, 80, 12))
             painter.drawRoundedRect(QRectF(row_rect), 7, 7)
 
         dot_y = row_rect.top() + (14 if self.multiline else row_rect.height() / 2)

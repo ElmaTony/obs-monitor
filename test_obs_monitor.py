@@ -3687,6 +3687,199 @@ class DesktopTests(unittest.TestCase):
         ):
             self.assertIn(selector, qss)
 
+    def test_controller_rejects_concurrent_submit_during_preflight_window(self):
+        entered = threading.Event()
+        release = threading.Event()
+        controller = core.OBSController(settings.AppConfig())
+        controller._observe({"outputActive": True, "outputPaused": False, "outputBytes": 2048, "outputDuration": 1500})
+
+        class SlowPreflightClient:
+            def get_record_status(self):
+                entered.set()
+                release.wait(2)
+                return {"outputActive": True, "outputPaused": True, "outputBytes": 2048, "outputDuration": 1500}
+
+            def get_frame_interval(self):
+                return 1 / 60
+
+            def request(self, req_type, req_data=None):
+                return {}
+
+            def close(self):
+                pass
+
+        controller._client = SlowPreflightClient()
+        first = Future()
+        worker = threading.Thread(target=controller._execute, args=("pause", first, time.monotonic()))
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(2))
+            self.assertFalse(controller.snapshot()["busy"])
+            second = controller.submit("stop")
+            with self.assertRaisesRegex(core.OBSRequestError, "正在确认上一次录制操作"):
+                second.result()
+            self.assertTrue(controller._commands.empty())
+        finally:
+            release.set()
+            worker.join(2)
+        with self.assertRaisesRegex(core.OBSRequestError, "当前状态不能暂停录制"):
+            first.result()
+        self.assertFalse(controller._executing)
+
+    def test_number_field_stepper_handles_out_of_range_and_invalid_text_cleanly(self):
+        from PySide6.QtWidgets import QDoubleSpinBox, QSpinBox
+        from desktop_ui import NumberField
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        obs_port = dlg.findChildren(QSpinBox)[0]
+        threshold = dlg.findChild(QDoubleSpinBox)
+        port_field = next(f for f in dlg.findChildren(NumberField) if f.spin is obs_port)
+        threshold_field = next(f for f in dlg.findChildren(NumberField) if f.spin is threshold)
+
+        obs_port.setValue(4455)
+        obs_port.lineEdit().setText("99999")
+        self.qt.processEvents()
+        self.assertFalse(port_field.plus.isEnabled())
+        self.assertTrue(port_field.minus.isEnabled())
+        port_field.minus.click()
+        self.qt.processEvents()
+        self.assertEqual(obs_port.value(), 65535)
+        self.assertEqual(obs_port.lineEdit().text(), "65535")
+
+        obs_port.lineEdit().setText("0")
+        self.qt.processEvents()
+        self.assertFalse(port_field.minus.isEnabled())
+        self.assertTrue(port_field.plus.isEnabled())
+        port_field.plus.click()
+        self.qt.processEvents()
+        self.assertEqual(obs_port.value(), 1)
+
+        obs_port.setValue(4455)
+        obs_port.lineEdit().setText("abc")
+        self.qt.processEvents()
+        port_field.plus.click()
+        self.qt.processEvents()
+        self.assertEqual(obs_port.value(), 4456)
+
+        threshold.setValue(2.0)
+        threshold.lineEdit().setText("999999")
+        self.qt.processEvents()
+        self.assertFalse(threshold_field.plus.isEnabled())
+        self.assertTrue(threshold_field.minus.isEnabled())
+        threshold_field.minus.click()
+        self.qt.processEvents()
+        self.assertAlmostEqual(threshold.value(), 102400.0, places=1)
+
+        threshold.lineEdit().setText("0")
+        self.qt.processEvents()
+        self.assertFalse(threshold_field.minus.isEnabled())
+        threshold_field.plus.click()
+        self.qt.processEvents()
+        self.assertAlmostEqual(threshold.value(), 0.1, places=1)
+        dlg.reject()
+
+    def test_multi_adapter_reclick_does_not_pin_manual_and_stale_probe_generation_is_ignored(self):
+        self._fake_phone_service()
+        self.app.remote.port = 8765
+        self.app._on_addresses_ready(["192.0.2.10", "192.0.2.20"])
+        self.assertFalse(self.app._address_manually_selected)
+        # Re-clicking the currently auto-selected index 0 must not lock manual selection.
+        self.app.address_combo.activated.emit(0)
+        self.assertFalse(self.app._address_manually_selected)
+        # Network failover switches automatically to the new preferred address.
+        self.app._on_addresses_ready(["192.0.2.30", "192.0.2.10"])
+        self.assertEqual(self.app.address_combo.currentData(), "192.0.2.30")
+
+        # Stale probe generation from before remote restart is ignored cleanly.
+        stale_gen = self.app._address_probe_generation
+        self.app._address_probe_generation += 1
+        self.app._address_probe_running = True
+        self.app._on_addresses_ready((stale_gen, ["192.0.2.99"]))
+        self.assertEqual(self.app._known_addresses, ["192.0.2.30", "192.0.2.10"])
+        self.assertTrue(self.app._address_probe_running)
+
+        # Remote failure switches mobile status style and QR error state.
+        self.app.remote = None
+        self.app._sync_remote_ui("手机遥控启动失败：手机网页端口 8765 已被其他程序占用，请更换端口后重试", discover=False)
+        self.assertTrue(self.app.qr_label._error_state)
+        self.assertIn(self.app.palette_values["red"], self.app.mobile_status.styleSheet())
+
+    def test_help_dialog_scrolls_on_compact_screens_and_settings_shows_pairing_reset_feedback(self):
+        from PySide6.QtCore import QRect
+        from PySide6.QtWidgets import QLineEdit, QMessageBox, QPushButton, QScrollArea
+        self.app.show()
+        self.qt.processEvents()
+        with patch.object(self.app, "_current_screen_geometry", return_value=QRect(0, 0, 800, 380)):
+            self.app.show_help()
+        help_dlg = self.app.help_window
+        self.assertIsNotNone(help_dlg)
+        self.assertLessEqual(help_dlg.height(), 332)
+        scroll = help_dlg.findChild(QScrollArea)
+        self.assertIsNotNone(scroll)
+        ok_btn = next(b for b in help_dlg.findChildren(QPushButton) if b.text() == "知道了")
+        self.assertTrue(ok_btn.isVisible())
+        self.assertLessEqual(ok_btn.geometry().bottom(), help_dlg.height())
+        help_dlg.accept()
+
+        self.app.open_settings()
+        dlg = self.app.settings_window
+        dlg.show()
+        self.qt.processEvents()
+        host_edit = dlg.findChildren(QLineEdit)[0]
+        self.assertIn("127.0.0.1", host_edit.placeholderText())
+        reset_btn = next(b for b in dlg.findChildren(QPushButton) if b.text() == "重置所有手机配对")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(self.app, "pairing_identity", MagicMock()):
+            reset_btn.click()
+            self.qt.processEvents()
+        self.assertIn("已重置", reset_btn.text())
+        dlg.reject()
+
+        # Bottom-scrolled main activity list updates layout before preserving scroll offset.
+        for index in range(12):
+            self.app._log(f"历史记录 {index}")
+        sb = self.app.activity_list.verticalScrollBar()
+        self.app.activity_list.doItemsLayout()
+        sb.setValue(sb.maximum())
+        old_val = sb.value()
+        old_max = sb.maximum()
+        self.app._log("最新到达记录")
+        self.assertGreater(sb.maximum(), old_max)
+        self.assertGreater(sb.value(), old_val)
+
+    def test_dark_theme_obsidian_palette_and_controls_render_cleanly(self):
+        from PySide6.QtGui import QColor
+        from desktop_ui import PALETTES, build_stylesheet
+        self.app.show()
+        self.qt.processEvents()
+        with patch.object(self.config, "save"), patch("desktop_ui.animations_enabled", return_value=True):
+            self.app.apply_theme("dark")
+            anim = self.app.theme_bar._animation
+            self.assertIsNotNone(anim)
+            # Re-clicking the active dark button during transition must not kill slider animation.
+            self.app.apply_theme("dark")
+            self.assertIs(self.app.theme_bar._animation, anim)
+            self.app._finish_theme_transition()
+            self.app.theme_bar.stop_animation()
+        self.qt.processEvents()
+        p = PALETTES["dark"]
+        self.assertEqual(p["bg"], "#0c0d10")
+        self.assertEqual(p["qr_bg"], "#f7f8fa")
+        self.assertGreaterEqual(p["glass_fill"][3], 200)
+        qss = build_stylesheet("dark")
+        self.assertIn("#e8623a", qss)
+        # Render controls in dark mode without error and confirm crisp steel-blue switch & checkbox fills.
+        self.app.sound_switch.setChecked(True)
+        self.qt.processEvents()
+        sw_img = self.app.sound_switch.grab().toImage()
+        track_px = sw_img.pixelColor(10, 12)
+        self.assertGreater(track_px.blue(), 140)
+        self.assertGreater(track_px.blue(), track_px.red() + 60)
+        check_img = self.app.sound_vars["start"].grab().toImage()
+        self.assertFalse(check_img.isNull())
+
 
 class AudioTests(unittest.TestCase):
     def test_damaged_cached_tone_is_regenerated(self):

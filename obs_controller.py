@@ -309,6 +309,7 @@ class OBSController:
         self._settle_seconds = 0.2
         self._drain_seconds = 0.0
         self._reconfiguring = False
+        self._executing = False
         self._text_cache = (False, 0, 0, "—", "尚未收到 OBS 数据", "00:00:00")
 
     def _effective_config_values(self):
@@ -412,7 +413,7 @@ class OBSController:
                 future.set_exception(ConnectionError("OBS 尚未连接，请先在电脑上检查连接设置"))
             elif self._reconfiguring:
                 future.set_exception(ConnectionError("OBS 连接设置正在更新，请稍后重试"))
-            elif self._state["busy"]:
+            elif self._state["busy"] or self._executing:
                 future.set_exception(OBSRequestError("正在确认上一次录制操作，请稍候再试"))
             else:
                 try:
@@ -579,10 +580,12 @@ class OBSController:
             self.on_event(kind, payload)
 
     def _execute(self, action, future, queued_at):
-        if not future.set_running_or_notify_cancel():
-            return
+        with self._lock:
+            self._executing = True
         request_sent = False
         try:
+            if not future.set_running_or_notify_cancel():
+                return
             if time.monotonic() - queued_at > 6:
                 raise OBSRequestError("操作等待超时，请确认当前状态后重试")
             with self._lock:
@@ -719,6 +722,7 @@ class OBSController:
                 self._drain_seconds = 0.0
                 self._state["busy"] = False
                 self._state["pending_action"] = ""
+                self._executing = False
 
     def _fail_pending(self, message):
         while True:
@@ -763,14 +767,19 @@ class OBSController:
                 while not self._stop.is_set() and not self._reconnect.is_set():
                     self._wake.clear()
                     with self._lock:
-                        reconfiguring = self._reconfiguring
+                        if self._reconfiguring:
+                            reconfiguring = True
+                            command = None
+                        else:
+                            reconfiguring = False
+                            try:
+                                command = self._commands.get_nowait()
+                                self._executing = True
+                            except queue.Empty:
+                                command = None
                     if reconfiguring:
                         self._wake.wait(0.02)
                         continue
-                    try:
-                        command = self._commands.get_nowait()
-                    except queue.Empty:
-                        command = None
                     if command:
                         self._execute(*command)
                         next_poll = time.monotonic() + self.interval

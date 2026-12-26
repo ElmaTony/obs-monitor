@@ -451,7 +451,7 @@ async function themeToggleUpdatesAriaStateAndFullwidthSpaceInLinkIsCleaned() {
   h.ids.theme.listeners.click();
   assert.equal(h.document.documentElement.dataset.theme, 'dark');
   assert.equal(h.document.documentElement.classList.contains('theme-switching'), true);
-  assert.equal(h.metaMap['meta[name="theme-color"]'].content, '#131110');
+  assert.equal(h.metaMap['meta[name="theme-color"]'].content, '#0c0d10');
   assert.equal(h.metaMap['meta[name="apple-mobile-web-app-status-bar-style"]'].content, 'black-translucent');
   assert.equal(h.document.documentElement.style.colorScheme, 'dark', 'colorScheme syncs immediately to prevent post-transition flash');
   await h.advance(250);

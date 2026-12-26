@@ -63,53 +63,53 @@ PALETTES = {
         noise_alpha=3,
     ),
     "dark": dict(
-        bg="#121110",
-        bg_deep="#0b0a09",
-        surface="#1c1a18",
-        surface_alt="#131211",
-        subtle="#272421",
-        line="#34302c",
-        line_strong="#4d4741",
-        text="#f5f1ea",
-        text_secondary="#d6cfc5",
-        muted="#a69e94",
-        primary="#f38057",
-        primary_hover="#f79470",
-        on_primary="#fff6f1",
-        primary_soft="#3c2319",
-        accent="#7ec0f2",
-        soft="#1a2c3c",
-        accent_bg="#1a2c3c",
-        red="#ff5a74",
-        red_bg="#3f1a22",
-        amber="#f3c064",
-        amber_bg="#3c2e16",
-        disabled="#6c665f",
-        disabled_icon="#787169",
-        qr_bg="#f2ece4",
-        qr_fg="#121110",
-        glass_fill=(28, 25, 22, 134),
-        glass_fill_low=(24, 21, 19, 118),
-        glass_rim_top=(255, 240, 224, 34),
-        glass_rim_mid=(255, 240, 224, 14),
-        glass_rim_bottom=(255, 220, 196, 16),
-        glass_sheen_top=(255, 245, 235, 16),
-        glass_sheen_bottom=(255, 224, 200, 6),
-        glass_spot=(255, 242, 228, 22),
-        shadow_far=(0, 0, 0, 132),
-        shadow_near=(0, 0, 0, 96),
-        inset_fill=(10, 9, 8, 128),
-        inset_shadow=(0, 0, 0, 98),
-        inset_border=(245, 230, 214, 20),
-        inset_highlight=(245, 230, 214, 10),
-        orb_a=(198, 86, 48, 86),
-        orb_b=(46, 112, 180, 78),
-        orb_c=(126, 80, 58, 62),
-        orb_d=(78, 46, 52, 64),
-        orb_live=(255, 72, 102, 66),
-        orb_paused=(244, 190, 82, 54),
-        orb_ready=(110, 180, 238, 52),
-        noise_alpha=5,
+        bg="#0c0d10",
+        bg_deep="#07080a",
+        surface="#191b22",
+        surface_alt="#111318",
+        subtle="#242730",
+        line="#2c303b",
+        line_strong="#404656",
+        text="#f4f5f8",
+        text_secondary="#cdd2dc",
+        muted="#8b92a1",
+        primary="#f06a43",
+        primary_hover="#f77d59",
+        on_primary="#ffffff",
+        primary_soft="#2d1c18",
+        accent="#68b8f8",
+        soft="#142536",
+        accent_bg="#142536",
+        red="#ff647c",
+        red_bg="#321720",
+        amber="#f6be58",
+        amber_bg="#2f2412",
+        disabled="#575e6d",
+        disabled_icon="#666d7e",
+        qr_bg="#f7f8fa",
+        qr_fg="#111318",
+        glass_fill=(24, 26, 33, 218),
+        glass_fill_low=(20, 22, 28, 206),
+        glass_rim_top=(255, 255, 255, 42),
+        glass_rim_mid=(220, 228, 244, 18),
+        glass_rim_bottom=(255, 255, 255, 11),
+        glass_sheen_top=(255, 255, 255, 14),
+        glass_sheen_bottom=(200, 214, 240, 4),
+        glass_spot=(236, 242, 255, 20),
+        shadow_far=(0, 0, 0, 152),
+        shadow_near=(0, 0, 0, 112),
+        inset_fill=(13, 15, 20, 216),
+        inset_shadow=(0, 0, 0, 128),
+        inset_border=(220, 228, 244, 22),
+        inset_highlight=(255, 255, 255, 10),
+        orb_a=(228, 100, 62, 18),
+        orb_b=(68, 134, 214, 26),
+        orb_c=(88, 96, 138, 18),
+        orb_d=(138, 78, 86, 14),
+        orb_live=(255, 86, 114, 34),
+        orb_paused=(246, 188, 82, 30),
+        orb_ready=(96, 176, 244, 32),
+        noise_alpha=3,
     ),
 }
 
@@ -444,33 +444,43 @@ def build_stylesheet(theme):
     """Build and cache the full desktop stylesheet for the requested theme."""
     p = PALETTES[theme]
     dark = theme == "dark"
-    # Use warm solid/low-contrast charcoal tones in dark mode to eliminate white fringe on rounded borders.
-    glass_ctrl = "#262320" if dark else "rgba(255,254,251,0.82)"
-    glass_ctrl_hover = "#322e29" if dark else "rgba(255,254,251,0.96)"
-    glass_field = "#151311" if dark else "rgba(255,253,249,0.78)"
-    glass_disabled = "#1d1a18" if dark else "rgba(120,104,88,0.08)"
-    glass_line = "#3f3934" if dark else "rgba(112,96,80,0.18)"
-    glass_line_strong = "#5c544c" if dark else "rgba(112,96,80,0.32)"
-    pill_bg = "#211e1b" if dark else "rgba(255,253,249,0.78)"
-    divider_bg = "rgba(245,232,218,0.09)" if dark else "rgba(112,96,80,0.14)"
+    # Obsidian Studio dark palette: clean graphite elevation hierarchy with crisp specular edges.
+    glass_ctrl = "#22252e" if dark else "rgba(255,254,251,0.82)"
+    glass_ctrl_hover = "#2c303c" if dark else "rgba(255,254,251,0.96)"
+    glass_field = "#111318" if dark else "rgba(255,253,249,0.78)"
+    glass_disabled = "#16181f" if dark else "rgba(120,104,88,0.08)"
+    glass_line = "#2f3441" if dark else "rgba(112,96,80,0.18)"
+    glass_line_strong = "#474e61" if dark else "rgba(112,96,80,0.32)"
+    pill_bg = "#1e2129" if dark else "rgba(255,253,249,0.78)"
+    divider_bg = "rgba(220,228,244,0.08)" if dark else "rgba(112,96,80,0.14)"
     start_bg = (
-        "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #3a2219,stop:1 #2b1913)"
+        "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #e8623a,stop:1 #c84520)"
         if dark
         else "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #f0764d,stop:1 #dc5530)"
     )
     start_hover = (
-        "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #482a1f,stop:1 #361f17)"
+        "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #f2724b,stop:1 #d64f29)"
         if dark
         else "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #e56a41,stop:1 #cb4a26)"
     )
-    danger_hover_bg = "#381c22" if dark else "rgba(207,55,70,0.08)"
-    danger_hover_bd = "#7f3643" if dark else "rgba(207,55,70,0.38)"
-    pause_bg = "#2b2316" if dark else "rgba(255,252,246,0.82)"
-    pause_hover = "#392e1b" if dark else "rgba(251,238,214,0.92)"
-    resume_bg = "#172533" if dark else "rgba(38,111,161,0.11)"
-    resume_hover = "#1e3245" if dark else "rgba(38,111,161,0.18)"
-    stop_bg = "#30191e" if dark else "rgba(255,248,248,0.84)"
-    stop_hover = "#402028" if dark else "rgba(252,232,236,0.94)"
+    start_border = "#f4835e" if dark else p["primary"]
+    danger_hover_bg = "#361822" if dark else "rgba(207,55,70,0.08)"
+    danger_hover_bd = "#a13a4e" if dark else "rgba(207,55,70,0.38)"
+    pause_bg = "#241d12" if dark else "rgba(255,252,246,0.82)"
+    pause_hover = "#332817" if dark else "rgba(251,238,214,0.92)"
+    pause_border = "#c99535" if dark else p["amber"]
+    resume_bg = "#132232" if dark else "rgba(38,111,161,0.11)"
+    resume_hover = "#1a3047" if dark else "rgba(38,111,161,0.18)"
+    resume_border = "#4a92cf" if dark else p["accent"]
+    stop_bg = "#2b151d" if dark else "rgba(255,248,248,0.84)"
+    stop_hover = "#3c1c27" if dark else "rgba(252,232,236,0.94)"
+    stop_border = "#d94d66" if dark else p["red"]
+    secondary_bg = "#282226" if dark else p["primary_soft"]
+    secondary_hover = "#362a2e" if dark else "#f9dfd5"
+    secondary_border = "#9a4b38" if dark else glass_line
+    secondary_text = "#ff906e" if dark else p["primary"]
+    theme_checked_color = "#f4f5f8" if dark else p["primary"]
+    action_disabled_border = "#242833" if dark else glass_line
     msg_bg = p["surface"]
 
     return f"""
@@ -517,25 +527,25 @@ QPushButton[kind='dangerOutline']:disabled {{color:{p['disabled']};background:{g
 QPushButton[kind='theme'] {{border:1px solid transparent;background:transparent;padding:2px 4px;color:{p['text_secondary'] if not dark else p['muted']};font-size:11px;border-radius:7px;}}
 QPushButton[kind='theme']:hover {{background:transparent;color:{p['text']};}}
 QPushButton[kind='theme']:focus {{border-color:{p['accent']};}}
-QPushButton[kind='theme']:checked {{background:transparent;color:{p['primary']};font-weight:600;}}
+QPushButton[kind='theme']:checked {{background:transparent;color:{theme_checked_color};font-weight:600;}}
 QPushButton[kind='action'] {{border-radius:12px;font-size:12px;font-weight:600;padding:6px 10px;}}
-QPushButton[action='start'] {{background:{start_bg};border:1px solid {p['primary']};color:{p['on_primary']};font-weight:600;border-radius:12px;}}
+QPushButton[action='start'] {{background:{start_bg};border:1px solid {start_border};color:{p['on_primary']};font-weight:600;border-radius:12px;}}
 QPushButton[action='start']:hover {{background:{start_hover};border-color:{p['primary_hover']};}}
-QPushButton[action='pause'] {{background:{pause_bg};border:1px solid {p['amber']};color:{p['amber']};}}
+QPushButton[action='pause'] {{background:{pause_bg};border:1px solid {pause_border};color:{p['amber']};}}
 QPushButton[action='pause']:hover {{background:{pause_hover};border-color:{p['amber']};}}
-QPushButton[action='resume'] {{background:{resume_bg};border:1px solid {p['accent']};color:{p['accent']};}}
+QPushButton[action='resume'] {{background:{resume_bg};border:1px solid {resume_border};color:{p['accent']};}}
 QPushButton[action='resume']:hover {{background:{resume_hover};border-color:{p['accent']};}}
-QPushButton[action='stop'] {{background:{stop_bg};border:1px solid {p['red']};color:{p['red']};}}
+QPushButton[action='stop'] {{background:{stop_bg};border:1px solid {stop_border};color:{p['red']};}}
 QPushButton[action='stop']:hover {{background:{stop_hover};border-color:{p['red']};}}
-QPushButton[kind='action']:disabled {{color:{p['disabled']};background:{glass_disabled};border:1px solid {glass_line};}}
+QPushButton[kind='action']:disabled {{color:{p['disabled']};background:{glass_disabled};border:1px solid {action_disabled_border};}}
 QPushButton[action='start'][pending='true']:disabled {{color:{p['primary']};background:{p['primary_soft']};border:1px solid {p['primary']};}}
 QPushButton[action='pause'][pending='true']:disabled {{color:{p['amber']};background:{p['amber_bg']};border:1px solid {p['amber']};}}
 QPushButton[action='resume'][pending='true']:disabled {{color:{p['accent']};background:{p['accent_bg']};border:1px solid {p['accent']};}}
 QPushButton[action='stop'][pending='true']:disabled {{color:{p['red']};background:{p['red_bg']};border:1px solid {p['red']};}}
-QPushButton[kind='secondary'] {{background:{p['primary_soft']};color:{p['primary']};border:1px solid {glass_line};border-radius:10px;font-weight:600;font-size:12px;}}
-QPushButton[kind='secondary']:hover {{border-color:{p['primary']};}}
+QPushButton[kind='secondary'] {{background:{secondary_bg};color:{secondary_text};border:1px solid {secondary_border};border-radius:10px;font-weight:600;font-size:12px;}}
+QPushButton[kind='secondary']:hover {{background:{secondary_hover};border-color:{p['primary']};}}
 QPushButton[kind='secondary']:focus {{border-color:{p['accent']};}}
-QPushButton[kind='secondary']:disabled {{background:{glass_disabled};color:{p['disabled']};border-color:{glass_line};}}
+QPushButton[kind='secondary']:disabled {{background:{glass_disabled};color:{p['disabled']};border-color:{action_disabled_border};}}
 QToolButton {{background:transparent;border:1px solid transparent;border-radius:7px;padding:3px;}}
 QToolButton:hover {{background:{glass_ctrl};}}
 QToolButton:focus {{border-color:{p['accent']};}}

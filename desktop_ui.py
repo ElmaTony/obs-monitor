@@ -97,6 +97,7 @@ class MonitorApp(QMainWindow):
         self.activity_entries = []
         self._known_addresses = []
         self._address_probe_running = False
+        self._address_probe_generation = 0
         self._address_probed = False
         self._address_manually_selected = False
         self._remote_error = ""
@@ -128,6 +129,8 @@ class MonitorApp(QMainWindow):
             | Qt.WindowType.WindowCloseButtonHint
         )
         self._build_ui()
+        self.workspace.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.workspace.setFocus()
         self._apply_fixed_window_size()
         self.apply_theme(self.config.theme, save=False)
         QApplication.instance().installEventFilter(self)
@@ -504,9 +507,37 @@ class MonitorApp(QMainWindow):
 
     def _update_copy_icon(self):
         p = getattr(self, "palette_values", PALETTES["light"])
-        color = p["primary"] if self.copy_button.isEnabled() else p["disabled_icon"]
+        dark = p is PALETTES["dark"]
+        active_color = "#ff906e" if dark else p["primary"]
+        color = active_color if self.copy_button.isEnabled() else p["disabled_icon"]
         name = "check" if (self._copy_confirmed and self.copy_button.isEnabled()) else "copy"
         self.copy_button.setIcon(icon(name, color, 15))
+
+    def _sync_mobile_status_style(self):
+        p = getattr(self, "palette_values", PALETTES["light"])
+        dark = p is PALETTES["dark"]
+        if self.remote and self._known_addresses:
+            color = p["accent"]
+            bg = "#132436" if dark else "rgba(38,111,161,0.11)"
+            bd = "#2a4f73" if dark else "rgba(38,111,161,0.28)"
+        elif self.remote:
+            color = p["amber"]
+            bg = "#2a2113" if dark else "rgba(196,120,24,0.12)"
+            bd = "#6a5126" if dark else "rgba(196,120,24,0.32)"
+        elif self._remote_error:
+            color = p["red"]
+            bg = "#2f161f" if dark else "rgba(207,55,70,0.10)"
+            bd = "#6f2a3c" if dark else "rgba(207,55,70,0.30)"
+        else:
+            color = p["muted"]
+            bg = "#1e2129" if dark else "rgba(120,104,88,0.10)"
+            bd = "#2f3441" if dark else "rgba(112,96,80,0.16)"
+        self._set_cached_style(
+            "mobile_status",
+            self.mobile_status,
+            f"color:{color};background:{bg};border:1px solid {bd};"
+            "border-radius:10px;padding:2px 8px;font-size:11px;font-weight:600;",
+        )
 
     def _action_icon_color(self, action, enabled, p, pending_action=None):
         if not enabled:
@@ -528,7 +559,8 @@ class MonitorApp(QMainWindow):
         if getattr(self, "palette_values", None) is PALETTES[theme] and self.config.theme == theme:
             for name, button in self.theme_buttons.items():
                 button.setChecked(name == theme)
-            self.theme_bar.set_active_theme(theme, animate=False)
+            if self.theme_bar._animation is None:
+                self.theme_bar.set_active_theme(theme, animate=False)
             return
         if save:
             try:
@@ -559,13 +591,18 @@ class MonitorApp(QMainWindow):
         self.setStyleSheet(build_stylesheet(theme))
         self.brand_mark.update()
         self.qr_label.update()
+        self.sound_switch.update()
+        self.address_combo.update()
+        for item in self.sound_vars.values():
+            item.update()
         inactive_theme_color = p["muted"] if dark else "#4e453d"
         for name, b in self.theme_buttons.items():
             b.setChecked(name == theme)
             b.setIcon(icon("sun" if name == "light" else "moon", p["primary"] if name == theme else inactive_theme_color, 15))
         self.theme_bar.set_active_theme(theme, animate=bool(previous and previous is not PALETTES[theme]))
-        self.settings_button.setIcon(icon("settings", p["muted"] if dark else p["text_secondary"], 15))
+        self.settings_button.setIcon(icon("settings", p["text_secondary"], 15))
         self._update_copy_icon()
+        self._sync_mobile_status_style()
         snap = self.controller.snapshot()
         remote_pending = snap.get("pending_action") if snap["busy"] else ""
         active_pending = self._pending_action or remote_pending or None
@@ -838,6 +875,7 @@ class MonitorApp(QMainWindow):
         if main_at_top or was_empty:
             self.activity_list.scrollToTop()
         else:
+            self.activity_list.doItemsLayout()
             main_row_height = max(1, self.activity_list.sizeHintForRow(0))
             main_sb.setValue(min(main_sb.maximum(), main_old_scroll + main_row_height))
         if dialog_list is not None:
@@ -1040,14 +1078,14 @@ class MonitorApp(QMainWindow):
             else "●  正在连接" if connecting
             else "●  OBS 未连接",
         )
-        badge_idle_bg = "#23201d" if dark else "rgba(120,104,88,0.11)"
-        badge_idle_border = "#3a342f" if dark else "rgba(112,96,80,0.16)"
-        badge_live_bg = "#172736" if dark else "rgba(38,111,161,0.12)"
-        badge_live_border = "#2d5170" if dark else "rgba(38,111,161,0.30)"
-        badge_stale_bg = "#2d2415" if dark else "rgba(196,120,24,0.13)"
-        badge_stale_border = "#6c5328" if dark else "rgba(196,120,24,0.34)"
-        badge_off_bg = "#30191e" if dark else "rgba(207,55,70,0.09)"
-        badge_off_border = "#642b36" if dark else "rgba(207,55,70,0.28)"
+        badge_idle_bg = "#1e2129" if dark else "rgba(120,104,88,0.11)"
+        badge_idle_border = "#2f3441" if dark else "rgba(112,96,80,0.16)"
+        badge_live_bg = "#132436" if dark else "rgba(38,111,161,0.12)"
+        badge_live_border = "#2a4f73" if dark else "rgba(38,111,161,0.30)"
+        badge_stale_bg = "#2a2113" if dark else "rgba(196,120,24,0.13)"
+        badge_stale_border = "#6a5126" if dark else "rgba(196,120,24,0.34)"
+        badge_off_bg = "#2f161f" if dark else "rgba(207,55,70,0.09)"
+        badge_off_border = "#6f2a3c" if dark else "rgba(207,55,70,0.28)"
         if live:
             conn_color, conn_bg, conn_bd = p["accent"], badge_live_bg, badge_live_border
         elif state["connected"]:
@@ -1072,13 +1110,13 @@ class MonitorApp(QMainWindow):
             if isinstance(dlg, GlassDialog) and dlg.isVisible():
                 dlg.backdrop.set_ambient_state(mode=ambient_mode)
         state_bg_map = {
-            "amber": "#2d2415" if dark else "rgba(196,120,24,0.13)",
-            "red": "#341920" if dark else "rgba(207,55,70,0.12)",
+            "amber": "#2a2113" if dark else "rgba(196,120,24,0.13)",
+            "red": "#311620" if dark else "rgba(207,55,70,0.12)",
             "accent": badge_live_bg,
         }
         state_bd_map = {
-            "amber": "#6c5328" if dark else "rgba(196,120,24,0.34)",
-            "red": "#752c3b" if dark else "rgba(207,55,70,0.34)",
+            "amber": "#6a5126" if dark else "rgba(196,120,24,0.34)",
+            "red": "#7d2c40" if dark else "rgba(207,55,70,0.34)",
             "accent": badge_live_border,
         }
         self._set_label_text(self.state_label, "●  " + state["state_text"])
@@ -1244,6 +1282,8 @@ class MonitorApp(QMainWindow):
             self._log("提示音保存失败：" + str(exc), level="red")
 
     def _start_remote(self):
+        self._address_probe_generation += 1
+        self._address_probe_running = False
         if self.remote:
             self.remote.stop()
             self.remote = None
@@ -1274,6 +1314,7 @@ class MonitorApp(QMainWindow):
         if self.closed or not self.remote or self._address_probe_running:
             return
         self._address_probe_running = True
+        generation = self._address_probe_generation
 
         def discover():
             try:
@@ -1282,7 +1323,7 @@ class MonitorApp(QMainWindow):
                 addresses = []
             try:
                 if not self.closed:
-                    self.addresses_ready.emit(addresses)
+                    self.addresses_ready.emit((generation, addresses))
             except RuntimeError:
                 pass  # QApplication may already be shutting down.
 
@@ -1298,17 +1339,23 @@ class MonitorApp(QMainWindow):
             return
         port = self.remote.port if self.remote else self.config.remote_port
         endpoint = (selected, port)
-        # Single-adapter click without changing IP must not pin manual selection and block LAN failover.
-        if len(self._known_addresses) <= 1 and self._last_remote_endpoint and selected == self._last_remote_endpoint[0]:
+        # Re-selecting the already active address without switching IP must not lock manual selection.
+        if not self._address_manually_selected and self._last_remote_endpoint and selected == self._last_remote_endpoint[0]:
             return
         self._address_manually_selected = True
         if endpoint != self._last_remote_endpoint:
             self._last_remote_endpoint = endpoint
             self._reset_copy_link_feedback()
 
-    def _on_addresses_ready(self, addresses):
+    def _on_addresses_ready(self, payload):
         if self.closed:
             return
+        if isinstance(payload, tuple) and len(payload) == 2 and isinstance(payload[0], int):
+            generation, addresses = payload
+            if generation != self._address_probe_generation:
+                return
+        else:
+            addresses = payload
         self._address_probe_running = False
         if not self.remote:
             return
@@ -1344,20 +1391,24 @@ class MonitorApp(QMainWindow):
         self.address_combo.setEnabled(self.remote is not None and bool(self._known_addresses))
         if self.remote and self._known_addresses:
             self.mobile_status.setText("已开启")
+            self.qr_label.set_error_state(False)
             self._refresh_qr()
             self.qr_label.setToolTip("同一局域网下使用手机扫码即可连接")
         elif self.remote:
             self.mobile_status.setText("无局域网" if self._address_probed else "等待网络")
+            self.qr_label.set_error_state(False)
             self._qr_cache = (None, None)
             self.qr_label.setPixmap(QPixmap())
             self.qr_label.setText("未检测到局域网\n请连接 Wi-Fi 或网线" if self._address_probed else "正在发现局域网\n请确认已连网")
             self.qr_label.setToolTip("请确认电脑已接入局域网；连网后会自动刷新二维码")
         else:
             self.mobile_status.setText("启动失败" if self._remote_error else "未开启")
+            self.qr_label.set_error_state(bool(self._remote_error))
             self._qr_cache = (None, None)
             self.qr_label.setPixmap(QPixmap())
             self.qr_label.setText(error)
             self.qr_label.setToolTip(error)
+        self._sync_mobile_status_style()
         can_copy = self.remote is not None and bool(self._known_addresses)
         endpoint = (self.address_combo.currentData(), port) if can_copy else None
         if endpoint != self._last_remote_endpoint:
@@ -1399,6 +1450,8 @@ class MonitorApp(QMainWindow):
             raise
         self.config = candidate
         if remote_changed or prepared is not None:
+            self._address_probe_generation += 1
+            self._address_probe_running = False
             old, self.remote = self.remote, prepared
             if old:
                 old.stop()
@@ -1492,7 +1545,7 @@ class MonitorApp(QMainWindow):
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes or self.closed:
-            return
+            return False
         try:
             if self.remote:
                 self.remote.reset_pairing()
@@ -1503,11 +1556,12 @@ class MonitorApp(QMainWindow):
         except (OSError, ValueError) as exc:
             warn_parent = self.settings_window if (self.settings_window and self.settings_window.isVisible()) else self
             QMessageBox.warning(warn_parent, "配对未重置", str(exc))
-            return
+            return False
         if self.remote:
             self._refresh_qr()
         self._reset_copy_link_feedback()
         self._log("手机配对已重置，旧链接失效；请使用新链接或二维码连接。", level="amber")
+        return True
 
     def open_settings(self):
         if self.closed:
@@ -1572,6 +1626,8 @@ class MonitorApp(QMainWindow):
         obs_form.setHorizontalSpacing(14)
         obs_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         host = QLineEdit(self.config.obs_host)
+        host.setPlaceholderText("默认 127.0.0.1")
+        host.setAccessibleName("OBS 地址")
         port = ValidatedSpinBox()
         port.setRange(1, 65535)
         port.setValue(self.config.obs_port)
@@ -1652,7 +1708,19 @@ class MonitorApp(QMainWindow):
         reset_pairing.setAutoDefault(False)
         reset_pairing.setDefault(False)
         reset_pairing.setCursor(Qt.CursorShape.PointingHandCursor)
-        reset_pairing.clicked.connect(self.reset_phone_pairing)
+        reset_feedback_timer = QTimer(reset_pairing)
+        reset_feedback_timer.setSingleShot(True)
+        reset_feedback_timer.timeout.connect(lambda: reset_pairing.setText("重置所有手机配对"))
+
+        def on_reset_pairing():
+            if self.reset_phone_pairing() and not self.closed and self.settings_window is dialog:
+                try:
+                    reset_pairing.setText("已重置 · 旧链接已失效")
+                    reset_feedback_timer.start(2000)
+                except RuntimeError:
+                    pass
+
+        reset_pairing.clicked.connect(on_reset_pairing)
         reset_pairing.setToolTip("更换配对凭证，所有旧链接和已配对浏览器立即失效")
         footer_actions.addWidget(reset_pairing)
 
@@ -1762,9 +1830,10 @@ class MonitorApp(QMainWindow):
             self.help_window.backdrop.set_ambient_state(mode=self._ambient_mode, phase=self._ambient_phase)
             self.help_window.refresh_backdrop()
             available = self._current_screen_geometry()
-            target_height = self.help_window.sizeHint().height()
+            natural_height = getattr(self.help_window, "_natural_height", self.help_window.sizeHint().height())
+            target_height = natural_height
             if available is not None and available.height() > 0:
-                target_height = min(target_height, max(320, available.height() - 48))
+                target_height = min(natural_height, max(320, available.height() - 48))
             if self.help_window.height() != target_height:
                 self.help_window.setFixedSize(448, target_height)
             if not self.help_window.isVisible():
@@ -1796,6 +1865,17 @@ class MonitorApp(QMainWindow):
         head.addWidget(text("五步完成电脑监看与手机局域网遥控", "muted"))
         layout.addLayout(head)
 
+        help_scroll = QScrollArea()
+        help_scroll.setWidgetResizable(True)
+        help_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        help_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        help_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget {background:transparent;border:0;}")
+        help_content = QWidget()
+        help_content.setStyleSheet("background:transparent;")
+        help_content_layout = QVBoxLayout(help_content)
+        help_content_layout.setContentsMargins(4, 2, 4, 6)
+        help_content_layout.setSpacing(0)
+
         guide_card, guide_layout = card((16, 14, 16, 14), 10, radius=18)
         steps = (
             ("1", "打开 OBS，启用「工具 → WebSocket 服务器设置」。"),
@@ -1824,7 +1904,15 @@ class MonitorApp(QMainWindow):
         tip = text("关闭本软件会停止手机网页，不会结束 OBS 的录制。", "muted")
         tip.setWordWrap(True)
         guide_layout.addWidget(tip)
-        layout.addWidget(guide_card)
+        help_content_layout.addWidget(guide_card)
+        help_scroll.setWidget(help_content)
+
+        def _refresh_help_scroll_glass():
+            dialog.backdrop.update()
+            guide_card.update()
+
+        help_scroll.verticalScrollBar().valueChanged.connect(_refresh_help_scroll_glass)
+        layout.addWidget(help_scroll, 1)
 
         ok_button = QPushButton("知道了")
         ok_button.setProperty("action", "start")
@@ -1835,11 +1923,19 @@ class MonitorApp(QMainWindow):
         ok_button.clicked.connect(dialog.accept)
         layout.addWidget(ok_button)
         dialog.finished.connect(lambda *_: self._finish_theme_transition())
-        dialog.adjustSize()
+        # Compute natural non-scrolling height cleanly from inner content + chrome.
+        help_content.setFixedWidth(408)
+        help_content.adjustSize()
+        content_height = help_content.sizeHint().height()
+        help_content.setMinimumWidth(0)
+        help_content.setMaximumWidth(16777215)
+        head_height = head.sizeHint().height()
+        natural_height = content_height + head_height + ok_button.height() + 18 + 16 + 24 + 8
+        dialog._natural_height = natural_height
         available = self._current_screen_geometry()
-        target_height = dialog.sizeHint().height()
+        target_height = natural_height
         if available is not None and available.height() > 0:
-            target_height = min(target_height, max(320, available.height() - 48))
+            target_height = min(natural_height, max(320, available.height() - 48))
         dialog.setFixedSize(448, target_height)
         dialog.show()
 
