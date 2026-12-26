@@ -17,7 +17,7 @@
   </p>
 
   <p>
-    <a href="#download"><strong>Download v2.5.2</strong></a> ·
+    <a href="#download"><strong>Download v2.6.0</strong></a> ·
     <a href="#interface-preview">Preview</a> ·
     <a href="#quick-start">Quick Start</a> ·
     <a href="#how-it-works-and-security">How It Works</a> ·
@@ -34,7 +34,7 @@
     <img src="assets/desktop-light.png" width="840" alt="OBS Monitor desktop interface">
   </picture>
 
-  <p><sub>Sample data shown · Liquid Glass aesthetic adapting automatically to GitHub light (Warm Sand Coral) and dark (Warm Charcoal Coral outline) themes</sub></p>
+  <p><sub>Sample data shown · Liquid Glass aesthetic adapting automatically to GitHub light (Warm Sand Coral) and dark (Obsidian Studio) themes</sub></p>
 </div>
 
 ---
@@ -62,7 +62,7 @@
     </td>
     <td align="center" width="33%">
       <img src="assets/mobile-dark.png" width="240" alt="Mobile dark remote interface"><br>
-      <sub>Mobile · Dark (Warm Charcoal Coral)</sub>
+      <sub>Mobile · Dark (Obsidian Studio)</sub>
     </td>
     <td align="center" width="34%">
       <img src="assets/settings-dark.png" width="270" alt="Desktop connection and alert settings dialog"><br>
@@ -83,8 +83,8 @@
       <sub>Light · Warm Sand Coral</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/desktop-dark.png" alt="Desktop dark theme (Warm Charcoal Coral)"><br>
-      <sub>Dark · Warm Charcoal Coral (outline cards)</sub>
+      <img src="assets/desktop-dark.png" alt="Desktop dark theme (Obsidian Studio)"><br>
+      <sub>Dark · Obsidian Studio</sub>
     </td>
   </tr>
 </table>
@@ -95,18 +95,18 @@
 
 ## Download
 
-Current stable release: **v2.5.2** (all packages bundle the full runtime; no Python installation required).
+Current stable release: **v2.6.0** (all packages bundle the full runtime; no Python installation required).
 
 | Platform | Installer (Recommended) | Portable (ZIP) | Single-File EXE |
 | --- | --- | --- | --- |
-| **Windows x64** (Intel / AMD) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-x64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-x64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-x64.exe) |
-| **Windows ARM64** (ARM PCs) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-arm64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-arm64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-arm64.exe) |
+| **Windows x64** (Intel / AMD) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-x64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-x64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-x64.exe) |
+| **Windows ARM64** (ARM PCs) | [Download Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-arm64-setup.exe) | [Download ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-arm64-portable.zip) | [Download EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-arm64.exe) |
 
 - **Installer**: Creates Start Menu shortcuts and registers a standard uninstaller.
 - **Portable**: Extract anywhere and run immediately—great for USB drives or zero-install setups.
 - **Single-File EXE**: Standalone executable ready to launch without extraction.
 
-[Complete Release Source](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-source.zip) · [SHA-256 Checksums](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/SHA256SUMS.txt) · [All Releases](https://github.com/ElmaTony/obs-monitor/releases)
+[Complete Release Source](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-source.zip) · [SHA-256 Checksums](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/SHA256SUMS.txt) · [All Releases](https://github.com/ElmaTony/obs-monitor/releases)
 
 > **Requirements**: Windows 10 / 11 x64 or Windows 11 ARM64, and OBS Studio with **WebSocket v5** support (built into OBS 28+).
 
@@ -114,10 +114,10 @@ Current stable release: **v2.5.2** (all packages bundle the full runtime; no Pyt
 <summary>Verify SHA-256 checksums in PowerShell</summary>
 
 ```powershell
-Get-FileHash .\obs-monitor-2.5.2-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\obs-monitor-2.6.0-windows-x64-setup.exe -Algorithm SHA256
 ```
 
-Compare the output hash against the corresponding line in [SHA256SUMS.txt](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/SHA256SUMS.txt).
+Compare the output hash against the corresponding line in [SHA256SUMS.txt](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/SHA256SUMS.txt).
 
 </details>
 
@@ -238,12 +238,12 @@ node test_mobile_races.cjs
 node test_mobile_pairing.cjs
 ```
 
-- **Automated Coverage**: 314 Python unit/UI tests and 91 mobile script tests covering recording controls, state confirmation, fractional-FPS encoder drain handling, raw output bytes, audio cues, settings validation, persistent pairing, reconnection, desktop UI regressions, and out-of-order request races.
+- **Automated Coverage**: 319 Python unit/UI tests and 92 mobile script tests covering recording controls, state confirmation, fractional-FPS encoder drain handling, raw output bytes, audio cues, settings validation, persistent pairing, reconnection, desktop UI regressions, and out-of-order request races.
 - **CI & Release Verification**: Source code is verified on native Windows x64 and ARM64 runners via [GitHub Actions](https://github.com/ElmaTony/obs-monitor/actions); release packages undergo simulated OBS WebSocket v5 integration checks, single-instance checks, and silent install/uninstall smoke tests on both architectures.
 - **Real-Hardware Baseline**: Verified on 2026-11-16 on Windows x64 with OBS Studio 33.0.1 (1080p60 / NVENC H.264 / MKV) and Android Chrome across all four controls, raw output byte parity, cookie-based reconnection, pairing persistence across restarts, and 1-frame-per-6-seconds stop drain.
 
 ### Build Release Packages
-The complete release source archive (`obs-monitor-2.5.2-source.zip`) includes `BUILDING.md` and packaging scripts to build native x64 and ARM64 installers, portable archives, and single-file executables on Windows.
+The complete release source archive (`obs-monitor-2.6.0-source.zip`) includes `BUILDING.md` and packaging scripts to build native x64 and ARM64 installers, portable archives, and single-file executables on Windows.
 
 See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for version history, contribution guidelines, and security reporting.
 

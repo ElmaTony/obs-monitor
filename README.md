@@ -17,7 +17,7 @@
   </p>
 
   <p>
-    <a href="#下载"><strong>下载 v2.5.2</strong></a> ·
+    <a href="#下载"><strong>下载 v2.6.0</strong></a> ·
     <a href="#界面预览">界面预览</a> ·
     <a href="#快速开始">快速开始</a> ·
     <a href="#工作机制与安全设计">工作机制</a> ·
@@ -34,7 +34,7 @@
     <img src="assets/desktop-light.png" width="840" alt="OBS Monitor 桌面端界面">
   </picture>
 
-  <p><sub>图示为示例数据 · 全新 Liquid Glass 液态玻璃质感，自动适配 GitHub 浅色（暖砂珊瑚）/ 深色（暖炭珊瑚 · 无底色描边）主题</sub></p>
+  <p><sub>图示为示例数据 · 全新 Liquid Glass 液态玻璃质感，自动适配 GitHub 浅色（暖砂珊瑚）/ 深色（曜石石墨黑）主题</sub></p>
 </div>
 
 ---
@@ -62,7 +62,7 @@
     </td>
     <td align="center" width="33%">
       <img src="assets/mobile-dark.png" width="240" alt="手机端深色遥控界面"><br>
-      <sub>手机端 · 深色（暖炭珊瑚）</sub>
+      <sub>手机端 · 深色（曜石石墨黑）</sub>
     </td>
     <td align="center" width="34%">
       <img src="assets/settings-dark.png" width="270" alt="桌面端连接与提醒设置窗口"><br>
@@ -83,8 +83,8 @@
       <sub>浅色 · 暖砂珊瑚</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/desktop-dark.png" alt="桌面端深色主题（暖炭珊瑚）"><br>
-      <sub>深色 · 暖炭珊瑚（无底色描边）</sub>
+      <img src="assets/desktop-dark.png" alt="桌面端深色主题（曜石石墨黑）"><br>
+      <sub>深色 · 曜石石墨黑</sub>
     </td>
   </tr>
 </table>
@@ -95,18 +95,18 @@
 
 ## 下载
 
-当前稳定版本：**v2.5.2**（所有发行包均已内置完整运行环境，无需单独安装 Python）。
+当前稳定版本：**v2.6.0**（所有发行包均已内置完整运行环境，无需单独安装 Python）。
 
 | 平台 | 安装版（推荐） | 便携版（免安装） | 单文件 EXE |
 | --- | --- | --- | --- |
-| **Windows x64**（Intel / AMD） | [下载 Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-x64-setup.exe) | [下载 ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-x64-portable.zip) | [下载 EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-x64.exe) |
-| **Windows ARM64**（ARM 设备） | [下载 Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-arm64-setup.exe) | [下载 ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-arm64-portable.zip) | [下载 EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-windows-arm64.exe) |
+| **Windows x64**（Intel / AMD） | [下载 Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-x64-setup.exe) | [下载 ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-x64-portable.zip) | [下载 EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-x64.exe) |
+| **Windows ARM64**（ARM 设备） | [下载 Setup](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-arm64-setup.exe) | [下载 ZIP](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-arm64-portable.zip) | [下载 EXE](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-windows-arm64.exe) |
 
 - **安装版**：自动创建开始菜单快捷方式并提供标准卸载入口。
 - **便携版**：解压至任意目录即可运行，适合多设备拷贝或免安装使用。
 - **单文件 EXE**：单个可执行文件即开即用，无需解压。
 
-[完整发行源码](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/obs-monitor-2.5.2-source.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/SHA256SUMS.txt) · [全部历史版本](https://github.com/ElmaTony/obs-monitor/releases)
+[完整发行源码](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/obs-monitor-2.6.0-source.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/SHA256SUMS.txt) · [全部历史版本](https://github.com/ElmaTony/obs-monitor/releases)
 
 > **运行要求**：Windows 10 / 11 x64 或 Windows 11 ARM64，以及支持 **WebSocket v5** 的 OBS Studio（OBS 28 及以上版本已内置）。
 
@@ -114,10 +114,10 @@
 <summary>在 PowerShell 中校验安装包 SHA-256 摘要</summary>
 
 ```powershell
-Get-FileHash .\obs-monitor-2.5.2-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\obs-monitor-2.6.0-windows-x64-setup.exe -Algorithm SHA256
 ```
 
-将输出的哈希值与 [SHA256SUMS.txt](https://github.com/ElmaTony/obs-monitor/releases/download/v2.5.2/SHA256SUMS.txt) 中对应条目比对即可。
+将输出的哈希值与 [SHA256SUMS.txt](https://github.com/ElmaTony/obs-monitor/releases/download/v2.6.0/SHA256SUMS.txt) 中对应条目比对即可。
 
 </details>
 
@@ -238,12 +238,12 @@ node test_mobile_races.cjs
 node test_mobile_pairing.cjs
 ```
 
-- **自动化覆盖**：共 314 项 Python 测试与 91 项手机脚本测试，覆盖录制控制、状态确认、极低帧率编码器收尾、原始字节计数、提示音回放与缓存、设置校验、持久配对、断网恢复、桌面 UI 交互与乱序请求竞争。
+- **自动化覆盖**：共 319 项 Python 测试与 92 项手机脚本测试，覆盖录制控制、状态确认、极低帧率编码器收尾、原始字节计数、提示音回放与缓存、设置校验、持久配对、断网恢复、桌面 UI 交互与乱序请求竞争。
 - **持续集成与发行验证**：源码在 Windows x64 与 ARM64 原生运行器上自动执行 [GitHub Actions 检查](https://github.com/ElmaTony/obs-monitor/actions)；每次发版包均在双架构运行器上完成模拟 OBS WebSocket v5 联调、单实例保护及静默安装/卸载冒烟验收。
 - **实机基线**：2026-11-16 在 Windows x64 真实 OBS Studio 33.0.1（1080p60 / NVENC H.264 / MKV）与安卓 Chrome 上完成两端控制、原始字节一致性、无参数复连、重启保配对及每 6 秒一帧极限收尾实测。
 
 ### 自行构建发行包
-完整发行源码包（`obs-monitor-2.5.2-source.zip`）附带打包脚本与 `BUILDING.md`，可在原生 x64 或 ARM64 Windows 环境中构建安装版、便携版与单文件程序。
+完整发行源码包（`obs-monitor-2.6.0-source.zip`）附带打包脚本与 `BUILDING.md`，可在原生 x64 或 ARM64 Windows 环境中构建安装版、便携版与单文件程序。
 
 历史变更与协作规范详见 [CHANGELOG.md](CHANGELOG.md)、[CONTRIBUTING.md](CONTRIBUTING.md) 与 [SECURITY.md](SECURITY.md)。
 
